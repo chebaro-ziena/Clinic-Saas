@@ -1,0 +1,5 @@
+lib/generated
+pnpm-lock.yaml
+.next
+.claude/skills
+skills-lock.json

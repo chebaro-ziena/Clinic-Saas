@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  DOCTOR
+  STAFF
+  PATIENT
+  ADMIN
+}
+
+enum MembershipRole {
+  OWNER
+  DOCTOR
+  STAFF
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum AuditAction {
+  INSERT
+  UPDATE
+  DELETE
+  SOFT_DELETE
+  RESTORE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+// ---------- Auth.js models ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role      @default(PATIENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts    Account[]
+  sessions    Session[]
+  memberships Membership[]
+  doctors     Doctor[]
+  patients    Patient[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- Tenancy ----------
+
+/// Tenant root. RLS: visible only when app.clinic_id = id (or system bypass).
+/// `details` holds flexible extra info (social links, languages, parking, ...),
+/// validated by `clinicDetailsSchema` in lib/validation/clinic.ts.
+model Clinic {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  timezone  String    @default("UTC")
+  address   String?
+  phone     String?
+  logoUrl   String?
+  details   Json      @default("{}") @db.JsonB
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  memberships       Membership[]
+  doctors           Doctor[]
+  services          Service[]
+  availabilityRules AvailabilityRule[]
+  timeOffs          TimeOff[]
+  patients          Patient[]
+  appointments      Appointment[]
+  subscription      Subscription?
+  payments          Payment[]
+  idempotencyKeys   IdempotencyKey[]
+
+  @@index([details(ops: JsonbPathOps)], type: Gin, map: "Clinic_details_gin_idx")
+}
+
+model Membership {
+  id        String         @id @default(cuid())
+  userId    String
+  clinicId  String
+  role      MembershipRole
+  createdAt DateTime       @default(now())
+  deletedAt DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  // Partial unique (userId, clinicId) WHERE deletedAt IS NULL is in migration SQL.
+  @@index([userId])
+}
+
+model Doctor {
+  id        String    @id @default(cuid())
+  clinicId  String
+  userId    String?
+  name      String
+  specialty String?
+  bio       String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  availabilityRules AvailabilityRule[]
+  timeOffs          TimeOff[]
+  appointments      Appointment[]
+
+  // Target for composite FKs: guarantees children belong to the same clinic.
+  @@unique([id, clinicId])
+}
+
+model Service {
+  id              String    @id @default(cuid())
+  clinicId        String
+  name            String
+  description     String?
+  durationMinutes Int
+  priceCents      Int       @default(0)
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@unique([id, clinicId])
+}
+
+/// Weekly recurring availability. Minutes are local to the clinic timezone (0 to 1440).
+model AvailabilityRule {
+  id          String @id @default(cuid())
+  clinicId    String
+  doctorId    String
+  weekday     Int // 0 = Sunday ... 6 = Saturday
+  startMinute Int
+  endMinute   Int
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor Doctor @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Cascade)
+
+  @@index([clinicId, doctorId, weekday])
+}
+
+model TimeOff {
+  id       String   @id @default(cuid())
+  clinicId String
+  doctorId String
+  startsAt DateTime // UTC
+  endsAt   DateTime // UTC
+  reason   String?
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor Doctor @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Cascade)
+
+  @@index([clinicId, doctorId, startsAt])
+}
+
+model Patient {
+  id        String    @id @default(cuid())
+  clinicId  String
+  userId    String?
+  name      String
+  email     String
+  phone     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+
+  // Partial unique (clinicId, lower(email)) WHERE deletedAt IS NULL is in migration SQL.
+  @@unique([id, clinicId])
+}
+
+/// Overlap protection: exclusion constraint `Appointment_no_overlap`
+/// (clinicId, doctorId, time range) for active, non-deleted rows lives in
+/// migration SQL. Never remove it.
+model Appointment {
+  id             String            @id @default(cuid())
+  clinicId       String
+  doctorId       String
+  serviceId      String
+  patientId      String
+  startsAt       DateTime // UTC
+  endsAt         DateTime // UTC
+  status         AppointmentStatus @default(CONFIRMED)
+  notes          String?
+  /// Client-supplied key so a retried booking request never creates a duplicate.
+  idempotencyKey String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  deletedAt      DateTime?
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor   Doctor    @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Cascade)
+  service  Service   @relation(fields: [serviceId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  patient  Patient   @relation(fields: [patientId, clinicId], references: [id, clinicId], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([clinicId, idempotencyKey])
+  @@unique([id, clinicId])
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  clinicId             String             @unique
+  stripeCustomerId     String             @unique
+  stripeSubscriptionId String?            @unique
+  stripePriceId        String?
+  status               SubscriptionStatus @default(INCOMPLETE)
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  updatedAt            DateTime           @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
+
+/// One row per charge attempt. `idempotencyKey` is unique per clinic and is also
+/// sent to Stripe as its Idempotency-Key, so a retry can never double charge.
+model Payment {
+  id                    String        @id @default(cuid())
+  clinicId              String
+  appointmentId         String?
+  idempotencyKey        String
+  stripePaymentIntentId String?       @unique
+  amountCents           Int
+  currency              String        @default("usd")
+  status                PaymentStatus @default(PENDING)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  appointment Appointment? @relation(fields: [appointmentId, clinicId], references: [id, clinicId], onDelete: Restrict)
+
+  @@unique([clinicId, idempotencyKey])
+  @@index([clinicId, appointmentId])
+}
+
+/// Generic idempotency ledger for mutations (lib/db/idempotency.ts).
+/// The stored response is replayed when the same key is seen again.
+model IdempotencyKey {
+  clinicId    String
+  key         String
+  scope       String
+  requestHash String
+  response    Json?    @db.JsonB
+  createdAt   DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@id([clinicId, key])
+}
+
+/// Stripe webhook de-duplication: an event id is processed at most once.
+model ProcessedStripeEvent {
+  id          String   @id // Stripe event id (evt_...)
+  type        String
+  processedAt DateTime @default(now())
+}
+
+/// Append-only audit trail written by Postgres triggers (see migration SQL).
+/// The app role can INSERT and SELECT only. UPDATE and DELETE are revoked.
+model AuditLog {
+  id          BigInt      @id @default(autoincrement())
+  clinicId    String?
+  actorUserId String?
+  action      AuditAction
+  tableName   String
+  recordId    String
+  oldData     Json?       @db.JsonB
+  newData     Json?       @db.JsonB
+  createdAt   DateTime    @default(now())
+
+  @@index([clinicId, createdAt(sort: Desc)])
+  @@index([tableName, recordId])
+}
