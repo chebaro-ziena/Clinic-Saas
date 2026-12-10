@@ -38,3 +38,13 @@ jobs:
         run: PGPASSWORD=clinic psql -h localhost -p 5434 -U clinic -d clinic_saas -f docker/postgres/init/01-roles.sql
       - run: pnpm test:db
       - run: pnpm build
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: E2E (booking flow)
+        run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
