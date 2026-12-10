@@ -1,0 +1,249 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  DOCTOR
+  STAFF
+  PATIENT
+  ADMIN
+}
+
+enum MembershipRole {
+  OWNER
+  DOCTOR
+  STAFF
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+// ---------- Auth.js models ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role      @default(PATIENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts    Account[]
+  sessions    Session[]
+  memberships Membership[]
+  doctor      Doctor?
+  patients    Patient[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- Tenancy ----------
+
+model Clinic {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  timezone  String   @default("UTC")
+  address   String?
+  phone     String?
+  logoUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships       Membership[]
+  doctors           Doctor[]
+  services          Service[]
+  availabilityRules AvailabilityRule[]
+  timeOffs          TimeOff[]
+  patients          Patient[]
+  appointments      Appointment[]
+  subscription      Subscription?
+}
+
+model Membership {
+  id        String         @id @default(cuid())
+  userId    String
+  clinicId  String
+  role      MembershipRole
+  createdAt DateTime       @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clinicId])
+  @@index([clinicId])
+}
+
+model Doctor {
+  id        String   @id @default(cuid())
+  clinicId  String
+  userId    String?  @unique
+  name      String
+  specialty String?
+  bio       String?
+  createdAt DateTime @default(now())
+
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  availabilityRules AvailabilityRule[]
+  timeOffs          TimeOff[]
+  appointments      Appointment[]
+
+  @@index([clinicId])
+}
+
+model Service {
+  id              String   @id @default(cuid())
+  clinicId        String
+  name            String
+  description     String?
+  durationMinutes Int
+  priceCents      Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([clinicId])
+}
+
+/// Weekly recurring availability. Minutes are local to the clinic timezone (0 to 1440).
+model AvailabilityRule {
+  id          String @id @default(cuid())
+  clinicId    String
+  doctorId    String
+  weekday     Int // 0 = Sunday ... 6 = Saturday
+  startMinute Int
+  endMinute   Int
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([doctorId, weekday])
+}
+
+model TimeOff {
+  id       String   @id @default(cuid())
+  clinicId String
+  doctorId String
+  startsAt DateTime // UTC
+  endsAt   DateTime // UTC
+  reason   String?
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([doctorId, startsAt])
+}
+
+model Patient {
+  id        String   @id @default(cuid())
+  clinicId  String
+  userId    String?
+  name      String
+  email     String
+  phone     String?
+  createdAt DateTime @default(now())
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+
+  @@unique([clinicId, email])
+  @@index([clinicId])
+}
+
+/// Overlap protection: a Postgres exclusion constraint is added in the migration
+/// (see prisma/migrations/*_init/migration.sql). Never remove it.
+model Appointment {
+  id        String            @id @default(cuid())
+  clinicId  String
+  doctorId  String
+  serviceId String
+  patientId String
+  startsAt  DateTime // UTC
+  endsAt    DateTime // UTC
+  status    AppointmentStatus @default(CONFIRMED)
+  notes     String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor  Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, startsAt])
+  @@index([doctorId, startsAt])
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  clinicId             String             @unique
+  stripeCustomerId     String             @unique
+  stripeSubscriptionId String?            @unique
+  stripePriceId        String?
+  status               SubscriptionStatus @default(INCOMPLETE)
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  updatedAt            DateTime           @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
