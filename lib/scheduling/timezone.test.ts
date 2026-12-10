@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isValidTimeZone, utcToZonedLocal, zonedLocalToUtc } from "./timezone";
+import {
+  formatLocalDateLabel,
+  formatTimeInZone,
+  isValidTimeZone,
+  utcToZonedLocal,
+  zonedLocalToUtc,
+} from "./timezone";
 
 describe("timezone helpers", () => {
   it("validates IANA zones", () => {
@@ -25,5 +31,17 @@ describe("timezone helpers", () => {
     expect(() => zonedLocalToUtc("2027-03-10 14:45", "UTC")).toThrow(
       RangeError,
     );
+  });
+});
+
+describe("display helpers", () => {
+  it("formats a UTC instant as clinic wall-clock time", () => {
+    const date = new Date("2027-03-01T07:00:00Z");
+    expect(formatTimeInZone(date, "Asia/Beirut")).toBe("09:00");
+    expect(formatTimeInZone(date, "UTC")).toBe("07:00");
+  });
+
+  it("labels a calendar date without shifting it", () => {
+    expect(formatLocalDateLabel("2027-03-01")).toBe("Mon 1 Mar");
   });
 });
