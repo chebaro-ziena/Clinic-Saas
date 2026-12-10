@@ -12,15 +12,27 @@
 
 ## Summary
 
-Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind v4 and shadcn/ui, Postgres via Docker, Prisma 7 with the full multi-tenant schema, Auth.js sign-in (Google and email magic link), a protected `/dashboard`, Vitest, Prettier and GitHub Actions CI. No product features yet. Its purpose is to give Phase 1 a working, tested base.
+Phase 0 sets up the project skeleton and a hardened data layer: a Next.js 16 app with TypeScript, Tailwind v4 and shadcn/ui, Postgres via Docker, Prisma 7 with the full multi-tenant schema, Auth.js sign-in (Google and email magic link), a protected `/dashboard`, Vitest, Prettier and GitHub Actions CI. The data layer enforces tenant isolation with Postgres RLS, blocks double bookings at the DB level, uses soft deletes and trigger-based audit logs, and makes payments and bookings idempotent. All of this is covered by DB integration tests. No product features yet. Its purpose is to give Phase 1 a working, tested base.
 
 ## What was built
 
 - Next.js 16.5 app (App Router, Turbopack, `cacheComponents` on): `app/`
 - Landing page `app/(marketing)/page.tsx`, sign-in page `app/(auth)/sign-in/page.tsx`, dashboard placeholder `app/dashboard/page.tsx`
 - Prisma schema with all core models (User/Auth, Clinic, Membership, Doctor, Service, AvailabilityRule, TimeOff, Patient, Appointment, Subscription): `prisma/schema.prisma`
-- Init migration plus a Postgres **exclusion constraint** that blocks overlapping PENDING/CONFIRMED appointments for the same doctor: `prisma/migrations/20261210000000_init/migration.sql`
-- Prisma client singleton (pg driver adapter) `lib/db/client.ts` and tenant-scoped helpers `lib/db/tenant.ts`
+- Init migration `prisma/migrations/20261210000000_init/migration.sql` with hand-written SQL:
+  - **RLS** (ENABLE + FORCE) on all tenant tables keyed on `app.clinic_id`, plus the least-privilege app role `clinic_app`
+  - **No double booking**: exclusion constraint on (clinicId, doctorId, time range) for PENDING/CONFIRMED, non-deleted rows; composite FKs keep doctor, service and patient in the same clinic
+  - **Soft deletes**: `deletedAt` on Clinic, Membership, Doctor, Service, Patient, Appointment; DELETE revoked from the app role
+  - **Audit log**: `AuditLog` table + `audit_row_change()` trigger (INSERT/UPDATE/SOFT_DELETE/RESTORE/DELETE, with actor); append-only for the app
+  - **Idempotency**: `IdempotencyKey`, `Payment (clinicId, idempotencyKey)` unique, `ProcessedStripeEvent`, `Appointment.idempotencyKey`
+  - **`Clinic.details` JSONB** (object-only CHECK + GIN index)
+  - **Composite partial indexes** `(clinicId, …) WHERE deletedAt IS NULL` and partial unique indexes (e.g. patient email, case-insensitive)
+  - CHECK constraints on time ranges, durations, prices, amounts
+- `lib/db/tenant.ts`: `withTenant` / `withSystem` ACID transactions that set the RLS context, plus `notDeleted`
+- `lib/db/idempotency.ts` (`runIdempotent`), `lib/db/errors.ts` (`isOverlapViolation`, `SlotUnavailableError`, ...), `lib/billing/stripe-events.ts` (`claimStripeEvent`), `lib/validation/clinic.ts` (`clinicDetailsSchema`)
+- DB integration tests `tests/db/` (22 tests) + `pnpm test:db`, test DB `clinic_saas_test`, CI runs them against a Postgres service
+- `docker/postgres/init/01-roles.sql` creates `clinic_app` and the test DB on first volume creation
+- Prisma client singleton (pg driver adapter) `lib/db/client.ts`
 - Auth.js v5 (database sessions, Prisma adapter, Google and Resend providers enabled only when env vars are set): `lib/auth/index.ts`, `lib/auth/guards.ts`, `app/api/auth/[...nextauth]/route.ts`
 - `proxy.ts` redirects visitors without a session cookie away from `/dashboard`, `/portal` and `/admin`
 - shadcn/ui (Base UI) button, card, input, label: `components/ui/`
@@ -33,14 +45,14 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 
 1. `pnpm install`
 2. `cp .env.example .env` and set `AUTH_SECRET` (`pnpm dlx auth secret`)
-3. `pnpm db:up && pnpm db:deploy`
-4. `pnpm typecheck && pnpm lint && pnpm test && pnpm build` should all pass
+3. `pnpm db:up && pnpm db:deploy` (if your Docker volume predates this change: `docker compose down -v` first so the init script creates `clinic_app`; this wipes local data)
+4. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build` should all pass
 5. `pnpm dev`, then:
    - `/` shows the landing page
    - `/dashboard` redirects to `/sign-in?callbackUrl=%2Fdashboard`
    - `/sign-in` shows "No sign-in provider configured" until you add Google or Resend keys
    - Optional: add `AUTH_GOOGLE_ID/SECRET` (redirect URI `http://localhost:3000/api/auth/callback/google`), sign in, and confirm you land on `/dashboard` with your email shown
-6. Optional overlap check: insert two overlapping appointments for one doctor in `pnpm db:studio` or psql. The second insert must fail.
+6. `pnpm test:db` proves the rules: RLS isolation and fail-closed reads, concurrent double booking (8 parallel requests, exactly 1 wins), cancel/soft-delete frees a slot, cross-clinic FK rejected, hard delete denied, audit trail with actor, append-only audit, idempotent payments under concurrency, Stripe event dedupe, JSONB details.
 
 ## Environment variables
 
@@ -55,11 +67,16 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 
 ## Database / migrations
 
-- `20261210000000_init`: all tables, plus `btree_gist` extension, `Appointment_no_overlap` exclusion constraint, and range CHECK constraints on Appointment and AvailabilityRule.
+- `20261210000000_init` (regenerated, since phase 0 was never merged): all tables plus the hand-written SQL listed above. `prisma migrate diff` against the schema is empty.
 
 ## Decisions & trade-offs
 
-- **Postgres exclusion constraint** instead of a unique `(doctorId, startsAt)`: it catches partial overlaps of different-length services, not only identical start times.
+- **Postgres exclusion constraint** instead of a unique `(doctorId, startsAt)`: it catches partial overlaps of different-length services, and it is race-proof without SERIALIZABLE or advisory locks.
+- **RLS via transaction-local settings** (`set_config(..., true)`) inside `withTenant`. This is safe with connection pooling because settings die with the transaction. Cost: tenant queries run in a short transaction.
+- **`withSystem` bypass** is an app-level flag (`app.bypass_rls`). RLS protects against forgotten filters, not against code that deliberately calls `withSystem`, so keep its uses few and reviewed.
+- **Audit via triggers** (SECURITY DEFINER), not app code, so no write path can skip it.
+- **Idempotency in the same transaction as the work**: a failed attempt rolls back its key, so retries are safe; concurrent duplicates wait on the unique index and replay the stored result.
+- **Test DB without reset**: Prisma refuses `migrate reset` when an AI agent runs it, and tests use unique fixtures, so `test:db` uses `migrate deploy`.
 - **Database sessions** (not JWT): role and membership checks can read the DB, and sessions can be revoked.
 - **Proxy only checks the cookie**: real authorization happens in layouts and server actions (`requireUser`). Subscription gating comes in Phase 4.
 - **Postgres in Docker only**: no Neon/Supabase. Production will also run Postgres in Docker (deploy setup in Phase 7).
@@ -71,6 +88,8 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 ## Known issues / TODO
 
 - No sign-in provider works until Google or Resend keys are added to `.env`.
+- `Doctor.userId` is no longer globally unique (a user can be a doctor in several clinics; unique per clinic).
+- Payment/Stripe flow itself is Phase 4. Only the tables and idempotency helpers exist now.
 - `User.role` defaults to `PATIENT`. Phase 1 onboarding must set `DOCTOR` and create the clinic and `Membership(OWNER)`.
 - Playwright is not set up yet. Add it with the first real user flow (Phase 2).
 - CI has never run on GitHub yet. It runs on the first push or PR.
@@ -78,4 +97,4 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 ## Next phase
 
 - **Next:** Phase 1 - Doctor onboarding and clinic setup
-- **Start with:** branch `phase-1-onboarding` from `main`; build an onboarding flow (`/dashboard/onboarding`) that creates Clinic, Doctor and Membership(OWNER) and sets role=DOCTOR; add a `requireClinicMember()` guard; add Services CRUD and weekly availability and time-off editors using Server Actions + Zod, all through `lib/db/tenant.ts`.
+- **Start with:** branch `phase-1-onboarding` from `main`; build an onboarding flow (`/dashboard/onboarding`) that creates Clinic (+ `details`), Doctor and Membership(OWNER) in one `withSystem` transaction and sets role=DOCTOR; add a `requireClinicMember()` guard that returns `{ clinicId, userId, role }` for `withTenant`; add Services CRUD (soft delete) and weekly availability and time-off editors using Server Actions + Zod.

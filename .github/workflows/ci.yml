@@ -8,8 +8,20 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic
+          POSTGRES_DB: clinic_saas
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DATABASE_URL: postgresql://clinic_app:clinic_app@localhost:5434/clinic_saas
+      MIGRATE_DATABASE_URL: postgresql://clinic:clinic@localhost:5434/clinic_saas
       AUTH_SECRET: ci-secret
     steps:
       - uses: actions/checkout@v4
@@ -22,4 +34,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: Create DB roles
+        run: PGPASSWORD=clinic psql -h localhost -p 5434 -U clinic -d clinic_saas -f docker/postgres/init/01-roles.sql
+      - run: pnpm test:db
       - run: pnpm build

@@ -28,7 +28,8 @@ pnpm dev                  # start dev server
 pnpm build                # production build
 pnpm lint                 # eslint
 pnpm typecheck            # next typegen + tsc --noEmit
-pnpm test                 # vitest
+pnpm test                 # unit tests (vitest)
+pnpm test:db              # DB integration tests (RLS, overlap, audit, idempotency)
 pnpm format               # prettier
 pnpm e2e                  # playwright (added later)
 stripe listen --forward-to localhost:3000/api/stripe/webhook
@@ -62,15 +63,16 @@ prisma/schema.prisma
 
 `User`, `Clinic`, `Membership(user, clinic, role)`, `Doctor`, `Service(duration, price)`,
 `AvailabilityRule(weekday, start, end)`, `TimeOff`, `Appointment(status, startsAt, endsAt)`,
-`Patient`, `Subscription`. Every tenant-owned table has `clinicId`.
+`Patient`, `Subscription`, `Payment`, `IdempotencyKey`, `ProcessedStripeEvent`, `AuditLog`.
+Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible extra info.
 
 ## Rules (must follow)
 
-1. **Tenant isolation**: never query tenant data without `clinicId`. Use helpers in `lib/db/tenant.ts`.
+1. **Tenant isolation (RLS)**: all tenant tables have Postgres Row Level Security (FORCE) keyed on `app.clinic_id`. The app connects as the least-privilege role `clinic_app` (`DATABASE_URL`). Migrations use the owner role (`MIGRATE_DATABASE_URL`). Access tenant data **only** inside `withTenant({ clinicId, userId }, tx => ...)` from `lib/db/tenant.ts`. Use `withSystem` only for trusted cross-tenant work (public slug lookup, onboarding, membership listing, webhooks). The bare `db` client sees no tenant rows (fail closed) and is for Auth.js tables only. Still add `clinicId` to queries; RLS is the safety net.
 2. **Time**: store UTC in the DB. Convert to the clinic's timezone only at the UI and email edges.
 3. **Mutations**: use Server Actions with Zod-validated input. Every action checks session, role, and clinic membership.
-4. **Booking**: create appointments inside a DB transaction. Keep the DB constraint that prevents overlapping appointments per doctor, and never weaken it.
-5. **Billing**: subscription state comes **only** from Stripe webhooks, never from client redirects.
+4. **Double booking**: the `Appointment_no_overlap` exclusion constraint rejects overlapping `[startsAt, endsAt)` for the same clinic and doctor (PENDING/CONFIRMED, not soft-deleted). Composite FKs `(doctorId|serviceId|patientId, clinicId)` guarantee related rows belong to the same clinic. Create bookings in `withTenant`, catch `isOverlapViolation(e)` and map it to `SlotUnavailableError` (`lib/db/errors.ts`). Never weaken these constraints.
+5. **Payments & idempotency (ACID)**: every money-moving or booking mutation takes a client-generated idempotency key and runs inside `withTenant` via `runIdempotent` (`lib/db/idempotency.ts`). The same key is sent to Stripe as `Idempotency-Key`. `Payment.(clinicId, idempotencyKey)` is unique. Stripe webhooks call `claimStripeEvent` (`lib/billing/stripe-events.ts`) in the same transaction as their effects and skip duplicates. Subscription state comes **only** from webhooks, never from client redirects.
 6. **Gating**: `proxy.ts` blocks `/dashboard` and public booking when the clinic subscription is inactive.
 7. Prefer Server Components. Add `"use client"` only for interactivity.
 8. TypeScript: no `any`, no `as` casts unless unavoidable, `type` rather than `interface`, named exports.
@@ -79,6 +81,11 @@ prisma/schema.prisma
 11. Raw SQL constraints Prisma can't model (e.g. `Appointment_no_overlap` exclusion constraint) live in migration SQL. When creating migrations, check Prisma doesn't try to drop them.
 12. shadcn uses Base UI (`style: base-nova`): no `asChild`. For links styled as buttons use `buttonVariants()`. After `shadcn add`, check that `cn` is imported from `@/lib/utils`.
 13. **Loading & errors**: every `<Suspense>` gets a skeleton `fallback` from `components/feedback/` (`PageSkeleton`, `TextSkeleton`, `FormSkeleton`, or a new one built on `components/ui/skeleton`). Never use plain "Loading…" text. Each route segment with async data gets a `loading.tsx` (skeleton) and, where useful, an `error.tsx` using `ErrorFallback` (Next 16 error props: `error: unknown`, `retry()`).
+14. **Soft deletes**: Clinic, Membership, Doctor, Service, Patient, Appointment and Payment are never hard-deleted (the DB revokes DELETE from `clinic_app`). Set `deletedAt: new Date()` and filter reads with `...notDeleted`. Unique rules ignore deleted rows (partial unique indexes).
+15. **Audit log**: Postgres triggers write every INSERT/UPDATE/SOFT_DELETE/RESTORE/DELETE on tenant tables to `AuditLog` with `actorUserId` from `withTenant({ userId })`. Always pass `userId` when a user acts. The app can only read it (append-only).
+16. **Indexes**: tenant lookups use composite partial indexes `(clinicId, …) WHERE "deletedAt" IS NULL` (in migration SQL). New query patterns get a matching partial index. Raw SQL objects Prisma can't model live in migration SQL. After `prisma migrate dev`, check the generated SQL doesn't drop them (`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` must be empty).
+17. **Clinic.details** is JSONB (`@db.JsonB`, must be an object, GIN-indexed). Validate writes with `clinicDetailsSchema` (`lib/validation/clinic.ts`).
+18. **DB tests**: changes to schema, RLS, constraints or `lib/db` need integration tests in `tests/db/` (`pnpm test:db`, runs on the `clinic_saas_test` DB). Never run `prisma migrate reset` without explicit user consent.
 
 ## Agent skills
 
