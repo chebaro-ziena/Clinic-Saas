@@ -24,6 +24,8 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 - Auth.js v5 (database sessions, Prisma adapter, Google and Resend providers enabled only when env vars are set): `lib/auth/index.ts`, `lib/auth/guards.ts`, `app/api/auth/[...nextauth]/route.ts`
 - `proxy.ts` redirects visitors without a session cookie away from `/dashboard`, `/portal` and `/admin`
 - shadcn/ui (Base UI) button, card, input, label: `components/ui/`
+- Loading and error UI: shadcn `Skeleton` plus reusable fallbacks in `components/feedback/` (`PageSkeleton`, `TextSkeleton`, `FormSkeleton`, `ErrorFallback`); `loading.tsx` for `/dashboard` and `/sign-in`; root `app/error.tsx` and `app/not-found.tsx`
+- Agent skills in `.claude/skills/`: Prisma (`prisma/skills`) and shadcn (`shadcn/ui`), tracked in `skills-lock.json`
 - Time helpers with tests: `lib/scheduling/time.ts`
 - Docker Postgres `docker-compose.yml`, CI `.github/workflows/ci.yml`, Vitest `vitest.config.mts`, Prettier
 
@@ -60,10 +62,11 @@ Phase 0 sets up the project skeleton: a Next.js 16 app with TypeScript, Tailwind
 - **Postgres exclusion constraint** instead of a unique `(doctorId, startsAt)`: it catches partial overlaps of different-length services, not only identical start times.
 - **Database sessions** (not JWT): role and membership checks can read the DB, and sessions can be revoked.
 - **Proxy only checks the cookie**: real authorization happens in layouts and server actions (`requireUser`). Subscription gating comes in Phase 4.
+- **Postgres in Docker only**: no Neon/Supabase. Production will also run Postgres in Docker (deploy setup in Phase 7).
 - **Port 5434**: 5432 and 5433 were already in use on the dev machine.
 - **Prisma pinned to 7.10.1**: `prisma@latest` resolved to an 8.0 RC.
-- Removed agent skill folders (`.agents/`, `.claude/skills`, `.windsurf/`) that `prisma init` added automatically.
-- Fixed a shadcn CLI bug that imported `cn` from an unrelated npm package. It now comes from `@/lib/utils`.
+- Agent skills are kept for Claude Code only (`.claude/skills`). The `.agents/` and `.windsurf/` copies are not used. Skills are excluded from Prettier.
+- The shadcn CLI keeps writing `import { cn } from "cn"` (an unrelated npm package). It is fixed to `@/lib/utils`, and ESLint now errors on any import from `"cn"`. After `shadcn add`, run `pnpm remove cn` if the CLI reinstalled it.
 
 ## Known issues / TODO
 

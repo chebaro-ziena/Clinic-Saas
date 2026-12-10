@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { signIn } from "@/lib/auth";
+import { FormSkeleton } from "@/components/feedback/form-skeleton";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -76,7 +77,7 @@ export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
           <CardDescription>Access your clinic dashboard</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <Suspense>
+          <Suspense fallback={<FormSkeleton />}>
             <SignInForms searchParams={searchParams} />
           </Suspense>
         </CardContent>
