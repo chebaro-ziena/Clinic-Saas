@@ -39,24 +39,33 @@ stripe listen --forward-to localhost:3000/api/stripe/webhook
 
 ```
 app/
-  (marketing)/        landing, pricing
-  (auth)/             sign-in
-  dashboard/          doctor/staff area (protected + subscription-gated)
-  c/[clinicSlug]/     public booking page
-  portal/             patient area
-  admin/              platform super-admin
-  api/stripe/webhook/ Stripe webhook
+  (marketing)/              landing, pricing
+  (auth)/sign-in/           sign-in
+  dashboard/onboarding/     first-run clinic setup (no nav)
+  dashboard/(shell)/        doctor/staff area with nav: overview, services, availability, settings
+  c/[clinicSlug]/           public booking page (Phase 2)
+  portal/                   patient area
+  admin/                    platform super-admin
+  api/                      route handlers (auth, stripe webhook)
+features/<feature>/         one folder per domain feature:
+  schemas.ts                Zod schemas (shared by client and server)
+  service.ts                DB logic via withTenant/withSystem ("server-only"), unit of DB tests
+  actions.ts                "use server" actions: auth guard -> Zod parse -> service -> revalidate
+  components/               feature UI (client forms etc.)
 lib/
-  db/                 prisma client + tenant-scoped helpers (tenant.ts)
-  auth/               Auth.js config, session/role guards
-  scheduling/         slot engine (pure functions)
-  billing/            Stripe helpers, plan limits
-  email/              templates + senders
-  validation/         Zod schemas
+  actions/action-state.ts   ActionState type + helpers for useActionState forms
+  auth/                     Auth.js config, guards (requireUser, requireClinicMember)
+  db/                       prisma client, tenant.ts (RLS), idempotency, errors
+  scheduling/               pure time/availability/timezone logic (unit tested)
+  billing/ validation/      Stripe helpers, shared Zod schemas
 components/
-  ui/                 shadcn primitives
-  <feature>/          feature components
-prisma/schema.prisma
+  ui/                       shadcn primitives
+  forms/                    Field, SubmitButton
+  feedback/                 skeletons, ErrorFallback
+  layout/                   page header, nav
+hooks/                      shared client hooks (use-action-toast)
+tests/db/                   DB integration tests (pnpm test:db)
+prisma/                     schema + migrations
 ```
 
 ## Core data model
@@ -70,7 +79,7 @@ Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible 
 
 1. **Tenant isolation (RLS)**: all tenant tables have Postgres Row Level Security (FORCE) keyed on `app.clinic_id`. The app connects as the least-privilege role `clinic_app` (`DATABASE_URL`). Migrations use the owner role (`MIGRATE_DATABASE_URL`). Access tenant data **only** inside `withTenant({ clinicId, userId }, tx => ...)` from `lib/db/tenant.ts`. Use `withSystem` only for trusted cross-tenant work (public slug lookup, onboarding, membership listing, webhooks). The bare `db` client sees no tenant rows (fail closed) and is for Auth.js tables only. Still add `clinicId` to queries; RLS is the safety net.
 2. **Time**: store UTC in the DB. Convert to the clinic's timezone only at the UI and email edges.
-3. **Mutations**: use Server Actions with Zod-validated input. Every action checks session, role, and clinic membership.
+3. **Mutations**: Server Actions in `features/*/actions.ts`. Each one calls `requireClinicMember(roles)`, parses input with Zod, calls the feature `service.ts`, then `revalidatePath`. Forms use `useActionState` + `ActionState` (`lib/actions/action-state.ts`), show field errors via `Field`, keep input on error with `valueOr`, and toast via `useActionToast`. Validate ids from the client (`z.cuid()`). Roles: OWNER for settings, OWNER/STAFF for services, OWNER/DOCTOR for availability.
 4. **Double booking**: the `Appointment_no_overlap` exclusion constraint rejects overlapping `[startsAt, endsAt)` for the same clinic and doctor (PENDING/CONFIRMED, not soft-deleted). Composite FKs `(doctorId|serviceId|patientId, clinicId)` guarantee related rows belong to the same clinic. Create bookings in `withTenant`, catch `isOverlapViolation(e)` and map it to `SlotUnavailableError` (`lib/db/errors.ts`). Never weaken these constraints.
 5. **Payments & idempotency (ACID)**: every money-moving or booking mutation takes a client-generated idempotency key and runs inside `withTenant` via `runIdempotent` (`lib/db/idempotency.ts`). The same key is sent to Stripe as `Idempotency-Key`. `Payment.(clinicId, idempotencyKey)` is unique. Stripe webhooks call `claimStripeEvent` (`lib/billing/stripe-events.ts`) in the same transaction as their effects and skip duplicates. Subscription state comes **only** from webhooks, never from client redirects.
 6. **Gating**: `proxy.ts` blocks `/dashboard` and public booking when the clinic subscription is inactive.
@@ -86,6 +95,7 @@ Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible 
 16. **Indexes**: tenant lookups use composite partial indexes `(clinicId, …) WHERE "deletedAt" IS NULL` (in migration SQL). New query patterns get a matching partial index. Raw SQL objects Prisma can't model live in migration SQL. After `prisma migrate dev`, check the generated SQL doesn't drop them (`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` must be empty).
 17. **Clinic.details** is JSONB (`@db.JsonB`, must be an object, GIN-indexed). Validate writes with `clinicDetailsSchema` (`lib/validation/clinic.ts`).
 18. **DB tests**: changes to schema, RLS, constraints or `lib/db` need integration tests in `tests/db/` (`pnpm test:db`, runs on the `clinic_saas_test` DB). Never run `prisma migrate reset` without explicit user consent.
+19. **Cache Components**: anything reading the request (auth, cookies, DB per user) must run after `await connection()` (already done in `getSessionUser`) and under a Suspense boundary. Every route segment with dynamic data gets its own `loading.tsx` so client navigation is instant. A dev-log "uncached data … or a navigation" error means a segment is missing one.
 
 ## Agent skills
 
@@ -112,7 +122,7 @@ Project skills live in `.claude/skills/` (tracked in `skills-lock.json`, install
 ## Roadmap
 
 - [x] Phase 0: Foundation (scaffold, Prisma, Auth.js, shadcn, CI)
-- [ ] Phase 1: Doctor onboarding, clinic setup, services, availability, time off
+- [x] Phase 1: Doctor onboarding, clinic setup, services, availability, time off
 - [ ] Phase 2: Slot engine + public booking `/c/[slug]` + confirmation email (MVP)
 - [ ] Phase 3: Doctor dashboard (calendar, appointment status, patients)
 - [ ] Phase 4: Stripe subscriptions, trial, plan limits, gating
