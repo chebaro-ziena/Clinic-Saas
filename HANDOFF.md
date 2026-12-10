@@ -5,96 +5,69 @@
 
 ## Phase
 
-- **Phase:** 0 - Foundation
-- **Branch:** `phase-0-foundation`
+- **Phase:** 1 - Doctor onboarding and clinic setup
+- **Branch:** `phase-1-onboarding`
 - **Date:** 2026-12-10
 - **Status:** Ready for testing
 
 ## Summary
 
-Phase 0 sets up the project skeleton and a hardened data layer: a Next.js 16 app with TypeScript, Tailwind v4 and shadcn/ui, Postgres via Docker, Prisma 7 with the full multi-tenant schema, Auth.js sign-in (Google and email magic link), a protected `/dashboard`, Vitest, Prettier and GitHub Actions CI. The data layer enforces tenant isolation with Postgres RLS, blocks double bookings at the DB level, uses soft deletes and trigger-based audit logs, and makes payments and bookings idempotent. All of this is covered by DB integration tests. No product features yet. Its purpose is to give Phase 1 a working, tested base.
+A signed-in doctor can now create a clinic, manage the services patients can book, set weekly working hours and time off, and edit the clinic profile (including the JSONB `details`). Everything goes through tenant-scoped (RLS) transactions with audit logging. This is all the data Phase 2's slot engine and public booking page need.
 
 ## What was built
 
-- Next.js 16.5 app (App Router, Turbopack, `cacheComponents` on): `app/`
-- Landing page `app/(marketing)/page.tsx`, sign-in page `app/(auth)/sign-in/page.tsx`, dashboard placeholder `app/dashboard/page.tsx`
-- Prisma schema with all core models (User/Auth, Clinic, Membership, Doctor, Service, AvailabilityRule, TimeOff, Patient, Appointment, Subscription): `prisma/schema.prisma`
-- Init migration `prisma/migrations/20261210000000_init/migration.sql` with hand-written SQL:
-  - **RLS** (ENABLE + FORCE) on all tenant tables keyed on `app.clinic_id`, plus the least-privilege app role `clinic_app`
-  - **No double booking**: exclusion constraint on (clinicId, doctorId, time range) for PENDING/CONFIRMED, non-deleted rows; composite FKs keep doctor, service and patient in the same clinic
-  - **Soft deletes**: `deletedAt` on Clinic, Membership, Doctor, Service, Patient, Appointment; DELETE revoked from the app role
-  - **Audit log**: `AuditLog` table + `audit_row_change()` trigger (INSERT/UPDATE/SOFT_DELETE/RESTORE/DELETE, with actor); append-only for the app
-  - **Idempotency**: `IdempotencyKey`, `Payment (clinicId, idempotencyKey)` unique, `ProcessedStripeEvent`, `Appointment.idempotencyKey`
-  - **`Clinic.details` JSONB** (object-only CHECK + GIN index)
-  - **Composite partial indexes** `(clinicId, …) WHERE deletedAt IS NULL` and partial unique indexes (e.g. patient email, case-insensitive)
-  - CHECK constraints on time ranges, durations, prices, amounts
-- `lib/db/tenant.ts`: `withTenant` / `withSystem` ACID transactions that set the RLS context, plus `notDeleted`
-- `lib/db/idempotency.ts` (`runIdempotent`), `lib/db/errors.ts` (`isOverlapViolation`, `SlotUnavailableError`, ...), `lib/billing/stripe-events.ts` (`claimStripeEvent`), `lib/validation/clinic.ts` (`clinicDetailsSchema`)
-- DB integration tests `tests/db/` (22 tests) + `pnpm test:db`, test DB `clinic_saas_test`, CI runs them against a Postgres service
-- `docker/postgres/init/01-roles.sql` creates `clinic_app` and the test DB on first volume creation
-- Prisma client singleton (pg driver adapter) `lib/db/client.ts`
-- Auth.js v5 (database sessions, Prisma adapter, Google and Resend providers enabled only when env vars are set): `lib/auth/index.ts`, `lib/auth/guards.ts`, `app/api/auth/[...nextauth]/route.ts`
-- `proxy.ts` redirects visitors without a session cookie away from `/dashboard`, `/portal` and `/admin`
-- shadcn/ui (Base UI) button, card, input, label: `components/ui/`
-- Loading and error UI: shadcn `Skeleton` plus reusable fallbacks in `components/feedback/` (`PageSkeleton`, `TextSkeleton`, `FormSkeleton`, `ErrorFallback`); `loading.tsx` for `/dashboard` and `/sign-in`; root `app/error.tsx` and `app/not-found.tsx`
-- Agent skills in `.claude/skills/`: Prisma (`prisma/skills`) and shadcn (`shadcn/ui`), tracked in `skills-lock.json`
-- Time helpers with tests: `lib/scheduling/time.ts`
-- Docker Postgres `docker-compose.yml`, CI `.github/workflows/ci.yml`, Vitest `vitest.config.mts`, Prettier
+- **Onboarding** `/dashboard/onboarding`: clinic name, booking address (auto-suggested slug), timezone (browser default), phone, address, doctor name and specialty. One `withSystem` transaction creates Clinic, Membership(OWNER), Doctor, default hours (Mon to Fri, 09:00 to 17:00) and sets `User.role = DOCTOR` (`features/clinic/`).
+- **Guards** `lib/auth/guards.ts`: `requireUser`, `getActiveMembership`, `requireClinicMember(roles)` (redirects to onboarding when there is no clinic, and to the dashboard when the role is wrong).
+- **Dashboard shell** `app/dashboard/(shell)/`: header, nav, sign out, per-route `loading.tsx` skeletons and an `error.tsx`.
+- **Overview** `/dashboard`: setup checklist + booking link preview.
+- **Services** `/dashboard/services` (OWNER/STAFF): table, add/edit dialog, bookable toggle, soft delete (`features/services/`).
+- **Availability** `/dashboard/availability` (OWNER/DOCTOR): weekly editor with multiple intervals per day and live overlap validation; time off in clinic timezone, stored in UTC (`features/availability/`).
+- **Settings** `/dashboard/settings` (OWNER): name, slug, timezone, phone, address, plus `details` (description, website, languages) merged into JSONB (`features/clinic/`).
+- Shared: `ActionState` helpers, `Field`, `SubmitButton`, `useActionToast`, sonner toasts, `TableSkeleton`.
+- Pure logic + unit tests: `lib/scheduling/availability.ts`, `lib/scheduling/timezone.ts`.
+- New shadcn components: textarea, badge, separator, sonner, table, dialog, switch, native-select.
 
 ## How to test
 
-1. `pnpm install`
-2. `cp .env.example .env` and set `AUTH_SECRET` (`pnpm dlx auth secret`)
-3. `pnpm db:up && pnpm db:deploy` (if your Docker volume predates this change: `docker compose down -v` first so the init script creates `clinic_app`; this wipes local data)
-4. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build` should all pass
-5. `pnpm dev`, then:
-   - `/` shows the landing page
-   - `/dashboard` redirects to `/sign-in?callbackUrl=%2Fdashboard`
-   - `/sign-in` shows "No sign-in provider configured" until you add Google or Resend keys
-   - Optional: add `AUTH_GOOGLE_ID/SECRET` (redirect URI `http://localhost:3000/api/auth/callback/google`), sign in, and confirm you land on `/dashboard` with your email shown
-6. `pnpm test:db` proves the rules: RLS isolation and fail-closed reads, concurrent double booking (8 parallel requests, exactly 1 wins), cancel/soft-delete frees a slot, cross-clinic FK rejected, hard delete denied, audit trail with actor, append-only audit, idempotent payments under concurrency, Stripe event dedupe, JSONB details.
+1. `pnpm install && pnpm db:up && pnpm db:deploy`
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build` (14 unit + 29 DB tests)
+3. `pnpm dev`, sign in with Google or a magic link:
+   - First sign-in → onboarding. Type a clinic name and watch the address auto-fill. Try a reserved slug like `admin` → field error. Submit → overview.
+   - Second account with the same slug → "This address is already taken."
+   - Services: add "Consultation, 30 min, 25", edit it, toggle bookable, delete it (it stays in the DB with `deletedAt`).
+   - Availability: change hours, add a second interval, make two overlap → Save is disabled with a message. Save → reload keeps it. Add time off, check the time shown, remove it.
+   - Settings: change name/timezone/languages, save, reload. Visiting `/dashboard/onboarding` again redirects to the dashboard.
+   - Optional: `pnpm db:studio` → `AuditLog` shows every change with your user id.
 
 ## Environment variables
 
-| Name                                    | Purpose                                    | New this phase? |
-| --------------------------------------- | ------------------------------------------ | --------------- |
-| `DATABASE_URL`                          | Postgres connection (local Docker on 5434) | Yes             |
-| `AUTH_SECRET`                           | Auth.js encryption secret                  | Yes             |
-| `AUTH_URL`                              | App base URL for Auth.js                   | Yes             |
-| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google OAuth (optional)                    | Yes             |
-| `AUTH_RESEND_KEY` / `EMAIL_FROM`        | Magic-link email via Resend (optional)     | Yes             |
-| `STRIPE_*`, `NEXT_PUBLIC_APP_URL`       | Placeholders for Phase 4                   | Yes             |
+| Name                  | Purpose                                         | New this phase? |
+| --------------------- | ----------------------------------------------- | --------------- |
+| `NEXT_PUBLIC_APP_URL` | Base URL shown for the booking link             | No (now used)   |
+| Auth keys             | Google / Resend sign-in (needed to test the UI) | No              |
 
 ## Database / migrations
 
-- `20261210000000_init` (regenerated, since phase 0 was never merged): all tables plus the hand-written SQL listed above. `prisma migrate diff` against the schema is empty.
+- None. Phase 1 only uses the Phase 0 schema.
 
 ## Decisions & trade-offs
 
-- **Postgres exclusion constraint** instead of a unique `(doctorId, startsAt)`: it catches partial overlaps of different-length services, and it is race-proof without SERIALIZABLE or advisory locks.
-- **RLS via transaction-local settings** (`set_config(..., true)`) inside `withTenant`. This is safe with connection pooling because settings die with the transaction. Cost: tenant queries run in a short transaction.
-- **`withSystem` bypass** is an app-level flag (`app.bypass_rls`). RLS protects against forgotten filters, not against code that deliberately calls `withSystem`, so keep its uses few and reviewed.
-- **Audit via triggers** (SECURITY DEFINER), not app code, so no write path can skip it.
-- **Idempotency in the same transaction as the work**: a failed attempt rolls back its key, so retries are safe; concurrent duplicates wait on the unique index and replay the stored result.
-- **Test DB without reset**: Prisma refuses `migrate reset` when an AI agent runs it, and tests use unique fixtures, so `test:db` uses `migrate deploy`.
-- **Database sessions** (not JWT): role and membership checks can read the DB, and sessions can be revoked.
-- **Proxy only checks the cookie**: real authorization happens in layouts and server actions (`requireUser`). Subscription gating comes in Phase 4.
-- **Postgres in Docker only**: no Neon/Supabase. Production will also run Postgres in Docker (deploy setup in Phase 7).
-- **Port 5434**: 5432 and 5433 were already in use on the dev machine.
-- **Prisma pinned to 7.10.1**: `prisma@latest` resolved to an 8.0 RC.
-- Agent skills are kept for Claude Code only (`.claude/skills`). The `.agents/` and `.windsurf/` copies are not used. Skills are excluded from Prettier.
-- The shadcn CLI keeps writing `import { cn } from "cn"` (an unrelated npm package). It is fixed to `@/lib/utils`, and ESLint now errors on any import from `"cn"`. After `shadcn add`, run `pnpm remove cn` if the CLI reinstalled it.
+- **Feature folders** (`features/<name>/{schemas,service,actions,components}`): actions stay thin (auth → Zod → service → revalidate), and services are DB-tested without Next.js.
+- **One doctor per clinic for now**: availability edits the owner's doctor profile (`getManagedDoctor`). Multi-doctor selection is Phase 6.
+- **Weekly schedule saved as a whole week** (delete + insert in one transaction): simpler than diffing, and atomic.
+- **Availability minutes are clinic-local wall-clock time**; time off is converted to UTC with `@date-fns/tz` at the action boundary.
+- **First membership = active clinic**: clinic switching comes later.
+- **`await connection()` in `getSessionUser`**: Auth.js uses `crypto.getRandomValues` before reading cookies, which Cache Components rejects during prerender.
+- **Forms keep input on validation errors** by echoing submitted values in `ActionState.values` (React 19 resets forms after actions).
 
 ## Known issues / TODO
 
-- No sign-in provider works until Google or Resend keys are added to `.env`.
-- `Doctor.userId` is no longer globally unique (a user can be a doctor in several clinics; unique per clinic).
-- Payment/Stripe flow itself is Phase 4. Only the tables and idempotency helpers exist now.
-- `User.role` defaults to `PATIENT`. Phase 1 onboarding must set `DOCTOR` and create the clinic and `Membership(OWNER)`.
-- Playwright is not set up yet. Add it with the first real user flow (Phase 2).
-- CI has never run on GitHub yet. It runs on the first push or PR.
+- Server Actions were not driven through a real browser in automated tests (the services they call are covered by the 29 DB tests; pages were smoke-tested with a seeded session). Add Playwright in Phase 2.
+- The timezone list comes from `Intl` on server and client; a differing runtime list could cause a harmless hydration warning.
+- Delete confirmation uses `window.confirm`; replace it with an AlertDialog when we polish UI.
+- Prices have no currency yet (shown as a plain number). Add a clinic currency with Phase 4 billing.
 
 ## Next phase
 
-- **Next:** Phase 1 - Doctor onboarding and clinic setup
-- **Start with:** branch `phase-1-onboarding` from `main`; build an onboarding flow (`/dashboard/onboarding`) that creates Clinic (+ `details`), Doctor and Membership(OWNER) in one `withSystem` transaction and sets role=DOCTOR; add a `requireClinicMember()` guard that returns `{ clinicId, userId, role }` for `withTenant`; add Services CRUD (soft delete) and weekly availability and time-off editors using Server Actions + Zod.
+- **Next:** Phase 2 - Slot engine + public booking page `/c/[slug]` + confirmation email
+- **Start with:** branch `phase-2-booking` from `main`. Build a pure `lib/scheduling/slots.ts` (weekly rules in clinic timezone − time off − active appointments → slots for a service duration, with DST tests). Public page `/c/[slug]` (load clinic by slug via `withSystem`, then `withTenant`). Booking action using `runIdempotent` + catching `isOverlapViolation`. Confirmation email via Resend with an .ics attachment. Add Playwright e2e for the booking flow.

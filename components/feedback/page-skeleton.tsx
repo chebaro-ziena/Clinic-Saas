@@ -10,7 +10,7 @@ export const PageSkeleton = ({ rows = 3 }: PageSkeletonProps) => (
   <div
     role="status"
     aria-label="Loading"
-    className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-8"
+    className="flex w-full flex-col gap-4"
   >
     <Skeleton className="h-8 w-48" />
     <Skeleton className="h-4 w-72" />
