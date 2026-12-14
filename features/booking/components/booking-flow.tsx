@@ -1,0 +1,223 @@
+import { randomUUID } from "node:crypto";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatPrice } from "@/features/services/schemas";
+import { cn } from "@/lib/utils";
+import { addLocalDays } from "@/lib/scheduling/slots";
+import {
+  formatInTimeZone,
+  formatLocalDateLabel,
+  formatTimeInZone,
+} from "@/lib/scheduling/timezone";
+import { bookAppointmentAction } from "../actions";
+import { BOOKING_WINDOW_DAYS, localDateSchema } from "../schemas";
+import {
+  bookingWindow,
+  getAvailableSlots,
+  type PublicClinic,
+} from "../service";
+import { BookingForm } from "./booking-form";
+
+type Selection = { service?: string; date?: string; time?: string };
+
+type BookingFlowProps = { clinic: PublicClinic; selection: Selection };
+
+const hrefFor = (slug: string, params: Selection) => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) query.set(key, value);
+  }
+  return `/c/${slug}?${query.toString()}`;
+};
+
+const Step = ({
+  number,
+  title,
+  children,
+}: {
+  number: number;
+  title: string;
+  children: ReactNode;
+}) => (
+  <Card>
+    <CardHeader>
+      <CardTitle
+        role="heading"
+        aria-level={2}
+        className="flex items-center gap-2 text-base"
+      >
+        <span
+          aria-hidden
+          className="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-full text-xs tabular-nums"
+        >
+          {number}
+        </span>
+        {title}
+      </CardTitle>
+    </CardHeader>
+    <CardContent>{children}</CardContent>
+  </Card>
+);
+
+/**
+ * Server-rendered booking steps driven by the URL (?service, ?date, ?time),
+ * so every step is linkable and works without client JavaScript.
+ */
+export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
+  const service = clinic.services.find((item) => item.id === selection.service);
+  const range = bookingWindow(clinic.timezone);
+  const parsedDate = localDateSchema.safeParse(selection.date);
+  const date =
+    parsedDate.success &&
+    parsedDate.data >= range.first &&
+    parsedDate.data <= range.last
+      ? parsedDate.data
+      : range.first;
+
+  const slots = service
+    ? await getAvailableSlots({
+        clinicId: clinic.id,
+        timeZone: clinic.timezone,
+        doctorId: clinic.doctor.id,
+        durationMinutes: service.durationMinutes,
+        date,
+        now: new Date(),
+      })
+    : [];
+  const selectedSlot = slots.find(
+    (slot) => slot.toISOString() === selection.time,
+  );
+  const days = Array.from({ length: BOOKING_WINDOW_DAYS }, (_, index) =>
+    addLocalDays(range.first, index),
+  );
+
+  if (clinic.services.length === 0) {
+    return (
+      <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
+        This clinic has no services open for online booking yet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Step number={1} title="Choose a service">
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {clinic.services.map((item) => {
+            const selected = item.id === service?.id;
+            return (
+              <li key={item.id}>
+                <Link
+                  href={hrefFor(clinic.slug, { service: item.id, date })}
+                  aria-current={selected ? "true" : undefined}
+                  scroll={false}
+                  className={cn(
+                    "hover:bg-muted flex h-full flex-col gap-1 rounded-lg border p-3 text-sm transition-colors",
+                    selected && "border-primary ring-primary ring-1",
+                  )}
+                >
+                  <span className="font-medium">{item.name}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {item.durationMinutes} min
+                    {item.priceCents > 0 &&
+                      ` · ${formatPrice(item.priceCents)}`}
+                  </span>
+                  {item.description && (
+                    <span className="text-muted-foreground line-clamp-2">
+                      {item.description}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </Step>
+
+      {service && (
+        <Step number={2} title="Pick a day and time">
+          <p className="text-muted-foreground mb-3 text-sm">
+            Times are shown in the clinic&apos;s timezone ({clinic.timezone}).
+          </p>
+          <nav aria-label="Days" className="-mx-1 mb-4 overflow-x-auto pb-2">
+            <ul className="flex gap-2 px-1">
+              {days.map((day) => (
+                <li key={day}>
+                  <Link
+                    href={hrefFor(clinic.slug, {
+                      service: service.id,
+                      date: day,
+                    })}
+                    aria-current={day === date ? "date" : undefined}
+                    scroll={false}
+                    className={buttonVariants({
+                      variant: day === date ? "default" : "outline",
+                      size: "sm",
+                      className: "whitespace-nowrap",
+                    })}
+                  >
+                    {formatLocalDateLabel(day)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          {slots.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              No free times on {formatLocalDateLabel(date)}. Try another day.
+            </p>
+          ) : (
+            <ul
+              aria-label={`Free times on ${formatLocalDateLabel(date)}`}
+              className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+            >
+              {slots.map((slot) => {
+                const time = slot.toISOString();
+                const selected = time === selectedSlot?.toISOString();
+                return (
+                  <li key={time}>
+                    <Link
+                      href={hrefFor(clinic.slug, {
+                        service: service.id,
+                        date,
+                        time,
+                      })}
+                      aria-current={selected ? "true" : undefined}
+                      scroll={false}
+                      className={buttonVariants({
+                        variant: selected ? "default" : "outline",
+                        size: "sm",
+                        className: "w-full tabular-nums",
+                      })}
+                    >
+                      {formatTimeInZone(slot, clinic.timezone)}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Step>
+      )}
+
+      {service && selectedSlot && (
+        <Step number={3} title="Your details">
+          <p className="mb-4 text-sm">
+            <span className="font-medium">{service.name}</span> with{" "}
+            {clinic.doctor.name},{" "}
+            {formatInTimeZone(selectedSlot, clinic.timezone)}
+          </p>
+          <BookingForm
+            key={selectedSlot.toISOString()}
+            action={bookAppointmentAction.bind(null, clinic.slug)}
+            serviceId={service.id}
+            startsAt={selectedSlot.toISOString()}
+            idempotencyKey={randomUUID()}
+          />
+        </Step>
+      )}
+    </div>
+  );
+};
