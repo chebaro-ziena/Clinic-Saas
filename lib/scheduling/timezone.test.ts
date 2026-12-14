@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatDateInZone,
   formatLocalDateLabel,
   formatTimeInZone,
   isValidTimeZone,
@@ -39,6 +40,12 @@ describe("display helpers", () => {
     const date = new Date("2027-03-01T07:00:00Z");
     expect(formatTimeInZone(date, "Asia/Beirut")).toBe("09:00");
     expect(formatTimeInZone(date, "UTC")).toBe("07:00");
+  });
+
+  it("formats a calendar date in the clinic timezone", () => {
+    const lateEvening = new Date("2027-03-01T22:30:00Z");
+    expect(formatDateInZone(lateEvening, "Asia/Beirut")).toBe("Mar 2, 2027");
+    expect(formatDateInZone(lateEvening, "UTC")).toBe("Mar 1, 2027");
   });
 
   it("labels a calendar date without shifting it", () => {

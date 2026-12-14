@@ -41,6 +41,10 @@ export const utcToZonedLocal = (date: Date, timeZone: string): string =>
 export const formatInTimeZone = (date: Date, timeZone: string): string =>
   format(new TZDate(date, timeZone), "EEE, MMM d, yyyy HH:mm");
 
+/** Calendar date in `timeZone`, e.g. "Mar 1, 2027". */
+export const formatDateInZone = (date: Date, timeZone: string): string =>
+  format(new TZDate(date, timeZone), "MMM d, yyyy");
+
 /** Wall-clock time in `timeZone`, "HH:mm". */
 export const formatTimeInZone = (date: Date, timeZone: string): string =>
   format(new TZDate(date, timeZone), "HH:mm");
