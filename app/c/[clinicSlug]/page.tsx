@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { bookAppointmentAction } from "@/features/booking/actions";
 import { BookingFlow } from "@/features/booking/components/booking-flow";
 import { getPublicClinic } from "@/features/booking/service";
 
@@ -40,6 +41,8 @@ export default async function PublicBookingPage({
       </header>
       <BookingFlow
         clinic={clinic}
+        basePath={`/c/${clinic.slug}`}
+        action={bookAppointmentAction.bind(null, clinic.slug)}
         selection={{
           service: single(query.service),
           date: single(query.date),
