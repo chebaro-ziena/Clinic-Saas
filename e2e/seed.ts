@@ -2,51 +2,113 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { e2eDatabase } from "../playwright.config";
 
-export type SeededClinic = { slug: string; serviceName: string };
+export type SeededClinic = {
+  slug: string;
+  serviceName: string;
+  /** Database session token for the owner (cookie `authjs.session-token`). */
+  sessionToken: string;
+};
+
+export type SeedOptions = {
+  /** Past appointments to create, as patient names (yesterday 10:00, 10:30, ...). */
+  pastAppointments?: string[];
+};
 
 const id = () => `c${randomUUID().replaceAll("-", "")}`;
 
+const yesterdayAt = (minute: number) => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - 1);
+  date.setUTCHours(0, minute, 0, 0);
+  return date;
+};
+
 /**
- * Creates a UTC clinic open 09:00-17:00 every day with one 30-minute service.
+ * Creates a UTC clinic open 09:00-17:00 every day with one 30-minute service,
+ * and an owner with a signed-in database session.
  * Runs as the owner role with the app's RLS bypass flag, like `withSystem`.
  */
-export const seedClinic = async (): Promise<SeededClinic> => {
+export const seedClinic = async ({
+  pastAppointments = [],
+}: SeedOptions = {}): Promise<SeededClinic> => {
   const client = new Client({ connectionString: e2eDatabase.owner });
   await client.connect();
   const slug = `e2e-${randomUUID().slice(0, 8)}`;
   const clinicId = id();
   const doctorId = id();
+  const serviceId = id();
+  const userId = id();
+  const sessionToken = randomUUID();
+  const query = (sql: string, values: unknown[] = []) =>
+    client.query(sql, values);
   try {
-    await client.query("BEGIN");
-    await client.query("SELECT set_config('app.bypass_rls', 'on', true)");
-    await client.query(
+    await query("BEGIN");
+    await query("SELECT set_config('app.bypass_rls', 'on', true)");
+    await query(
+      `INSERT INTO "User" ("id", "email", "name", "role", "updatedAt")
+       VALUES ($1, $2, 'Owner E2E', 'DOCTOR', now())`,
+      [userId, `${slug}@example.com`],
+    );
+    await query(
+      `INSERT INTO "Session" ("sessionToken", "userId", "expires")
+       VALUES ($1, $2, now() + interval '1 day')`,
+      [sessionToken, userId],
+    );
+    await query(
       `INSERT INTO "Clinic" ("id", "name", "slug", "timezone", "updatedAt")
        VALUES ($1, 'E2E Clinic', $2, 'UTC', now())`,
       [clinicId, slug],
     );
-    await client.query(
-      `INSERT INTO "Doctor" ("id", "clinicId", "name", "updatedAt")
-       VALUES ($1, $2, 'Dr E2E', now())`,
-      [doctorId, clinicId],
+    await query(
+      `INSERT INTO "Membership" ("id", "userId", "clinicId", "role")
+       VALUES ($1, $2, $3, 'OWNER')`,
+      [id(), userId, clinicId],
+    );
+    await query(
+      `INSERT INTO "Doctor" ("id", "clinicId", "userId", "name", "updatedAt")
+       VALUES ($1, $2, $3, 'Dr E2E', now())`,
+      [doctorId, clinicId, userId],
     );
     for (const weekday of [0, 1, 2, 3, 4, 5, 6]) {
-      await client.query(
+      await query(
         `INSERT INTO "AvailabilityRule" ("id", "clinicId", "doctorId", "weekday", "startMinute", "endMinute")
          VALUES ($1, $2, $3, $4, 540, 1020)`,
         [id(), clinicId, doctorId, weekday],
       );
     }
-    await client.query(
+    await query(
       `INSERT INTO "Service" ("id", "clinicId", "name", "durationMinutes", "updatedAt")
        VALUES ($1, $2, 'Consultation', 30, now())`,
-      [id(), clinicId],
+      [serviceId, clinicId],
     );
-    await client.query("COMMIT");
+    for (const [index, name] of pastAppointments.entries()) {
+      const patientId = id();
+      const startsAt = yesterdayAt(600 + index * 30);
+      await query(
+        `INSERT INTO "Patient" ("id", "clinicId", "name", "email", "updatedAt")
+         VALUES ($1, $2, $3, $4, now())`,
+        [patientId, clinicId, name, `${patientId}@example.com`],
+      );
+      await query(
+        `INSERT INTO "Appointment" ("id", "clinicId", "doctorId", "serviceId", "patientId", "startsAt", "endsAt", "status", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'CONFIRMED', now())`,
+        [
+          id(),
+          clinicId,
+          doctorId,
+          serviceId,
+          patientId,
+          startsAt,
+          new Date(startsAt.getTime() + 30 * 60_000),
+        ],
+      );
+    }
+    await query("COMMIT");
   } catch (error) {
-    await client.query("ROLLBACK");
+    await query("ROLLBACK");
     throw error;
   } finally {
     await client.end();
   }
-  return { slug, serviceName: "Consultation" };
+  return { slug, serviceName: "Consultation", sessionToken };
 };
