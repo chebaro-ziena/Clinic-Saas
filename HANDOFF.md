@@ -5,79 +5,91 @@
 
 ## Phase
 
-- **Phase:** 3 - Doctor dashboard (calendar, appointment status, patients)
-- **Branch:** `phase-3-dashboard`
-- **Date:** 2026-12-14
-- **Status:** Ready for testing
+- **Phase:** 6 - Multi-doctor clinics, staff invites, permissions
+- **Branch:** `phase-6-team`
+- **Date:** 2026-12-15
+- **Status:** Ready for testing. Phases 4 and 5 were skipped on request and are still open.
 
 ## Summary
 
-The clinic can now run its day from the dashboard. A day/week calendar shows every appointment in the clinic's timezone. Staff mark appointments completed, no-show or cancelled (cancelling frees the slot). They can book walk-ins and phone calls with the same free times as online booking, and they can search patients and open each patient's history. Owners get an email for every new online booking, and the overview shows what's coming up.
+A clinic can now have several doctors and a team. The owner adds doctor profiles, invites doctors and staff by email, and changes or removes their roles. Each role only sees what it may use: doctors manage their own hours and appointments, staff run the front desk, owners do everything. Patients pick a doctor when booking; the step is skipped if there's only one. People who belong to several clinics can switch between them.
 
 ## What was built
 
-- **Appointments** `/dashboard/appointments` (any clinic member):
-  - Week view (7 day columns, Monday first; today highlighted) and day view (detailed list with phone, notes and status buttons). Navigation is URL-driven: `?view=day|week&date=yyyy-MM-dd`, previous/next/today.
-  - Status changes via `setAppointmentStatusAction`. The rules live in `features/appointments/status.ts` (unit-tested):
-    - PENDING → CONFIRMED / CANCELLED
-    - CONFIRMED → COMPLETED / NO_SHOW / CANCELLED
-    - COMPLETED ↔ NO_SHOW, to fix a wrong outcome
-    - CANCELLED is final
-    - Outcomes can only be recorded once the appointment has started. Cancelling asks for confirmation.
-  - **Optimistic concurrency**: the client sends the status it saw (`from`), and the server only applies the change if it is still that status. Otherwise it says "Someone else just changed this appointment".
-- **New appointment** `/dashboard/appointments/new`: staff book for a patient with the same steps and slot rules as the public page (`BookingFlow` is now shared, with `basePath` and `action` props). The audit log records the staff member as the actor, and the patient still gets the confirmation email.
-- **Patients** `/dashboard/patients`: search by name, email or phone (case-insensitive), 50 per page, with appointment count and latest appointment. `/dashboard/patients/[patientId]`: contact details, counts (appointments, completed, no-shows), and full history with status buttons.
-- **Overview**: a "Coming up" card (today's active count plus the next 5 appointments), a working "Open booking page" button, and updated text now that booking is live.
-- **New-booking email to owners** (`lib/email/templates/new-booking.tsx`) for online bookings only, with a link to that day in the calendar. Shared submit logic lives in `features/booking/submit.ts`, and emails are sent in `features/booking/email.ts` (`sendBookingEmails`).
-- **Pure helpers** (unit-tested): `lib/scheduling/calendar.ts` (Monday-start weeks, local dates, grouping by day), `features/appointments/view.ts` (resolves `?view&date` into a UTC range), and `formatDateInZone`.
-- **Services**: `features/appointments/service.ts` (list by range, patient history, agenda summary, status change) and `features/patients/service.ts` (search with stats, get patient). Relations are joined in memory so queries in a transaction run one at a time.
-- Dashboard nav: added Appointments and Patients, and the nav is now inside `<Suspense>` (`usePathname()` on dynamic routes requires it under Cache Components).
-- **Tests**: 57 unit tests, 57 DB tests (14 new in `tests/db/dashboard.test.ts`: status rules, slot freed on cancel, audit actor, stale-status conflicts, cross-clinic access, range queries, search and stats, history order, staff booking actor, owner-only notifications), and 8 e2e tests (4 new in `e2e/dashboard.spec.ts`, signed in via a seeded database session).
+- **Permissions** in `lib/auth/permissions.ts` (unit-tested): one table maps roles to permissions (`clinic.manage`, `team.manage`, `doctors.manage`, `services.manage`, `availability.manageAll/manageOwn`, `appointments.view/book/manageAll/manageOwn`, `patients.view`). `requirePermission(p)` in `lib/auth/guards.ts` replaces role lists on pages and actions. Doctors can only change their own appointments and hours (`canManageAppointment`, `canManageSchedule`), checked on the server as well as in the UI.
+
+  | Role   | Can                                                                                   |
+  | ------ | ------------------------------------------------------------------------------------- |
+  | Owner  | Everything, including settings, team and doctors                                      |
+  | Staff  | Services, every doctor's hours, all appointments, booking, patients                   |
+  | Doctor | Own hours and time off, own appointments (sees the whole calendar), booking, patients |
+
+- **Doctors** at `/dashboard/doctors` (owner): add, edit and remove doctor profiles. The list shows whether each has a login and how many upcoming appointments they have. Removing is refused for the last doctor or one with upcoming appointments (soft delete; past appointments keep their doctor). New profiles have no hours, so they aren't bookable until hours are set.
+- **Team** at `/dashboard/team` (owner):
+  - Invite by email as Doctor or Staff. The link is valid for 7 days and stored only as a SHA-256 hash. Re-inviting the same email replaces the old link. Pending invites can be resent or revoked.
+  - Change roles and remove members. A clinic always keeps at least one owner, even when two owners demote each other at the same moment (row locks).
+  - Removing someone keeps their doctor profile and appointments but unlinks their login.
+- **Invite page** at `/invite/[token]` (public): shows the clinic and role. Signed-out users sign in with the invited address and come back. Signed-in users with a different address are told to switch. Accepting is single-use and safe against double clicks, and doctors get a profile created automatically.
+- **Clinic switcher** in the dashboard header for users in several clinics. It uses an `active_clinic` HttpOnly cookie, and only clinics the user really belongs to are accepted.
+- **Multi-doctor booking**: public and staff booking get a "Choose a doctor" step when there's more than one doctor. The doctor is re-checked on the server (`doctorId` in `bookingSchema`). Two doctors can be booked at the same time; the overlap constraint is still per doctor.
+- **Calendar and availability**: doctor filter chips on Appointments (`?doctor=`), the doctor's name on each appointment, a Doctor column in patient history, and a doctor picker on Availability (doctors only see their own).
+- **Nav** only shows the links a role can open, and adds Doctors and Team.
+- Fixed a Cache Components warning on the public booking and confirmation pages (`await connection()` before reading the DB).
+- **Tests**:
+  - 65 unit tests.
+  - 72 DB tests, 15 of them new in `tests/db/team.test.ts`:
+    - invites: replacing the link on re-invite, the one-open-invite rule, refusing existing members, RLS, revoke and expiry, wrong account, concurrent accept
+    - members: the last-owner guard (including concurrent demotion), a role change creating a doctor profile, removal unlinking the login
+    - doctors: two doctors booked at the same time, a doctor from another clinic rejected, the doctor removal guards, doctors limited to their own appointments
+  - 9 e2e tests. The new `e2e/team.spec.ts` accepts an invite, checks the staff-only nav and that Team is blocked, and checks the link works only once.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (57 unit, 57 DB, 8 e2e)
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (65 unit, 72 DB, 9 e2e)
 3. Manual, with `pnpm dev`, signed in as the clinic owner:
-   - Book something on your public page (`/c/<slug>`). Without `AUTH_RESEND_KEY` the terminal logs two emails (patient and owner); with a key, the owner's email links to that day.
-   - **Appointments**: the week view shows it. Click the day to see the details. Use previous/next/today and the Day/Week toggle.
-   - **Cancel** it (confirm the dialog). It shows as Cancelled, and the time is free again on the public page.
-   - **New appointment**: book a walk-in for tomorrow. You land on that day with an "Appointment booked" banner.
-   - Outcomes: Completed/No-show buttons only appear once an appointment has started. To try them now, book a slot soon after the one-hour notice and wait, or rely on the e2e test, which seeds yesterday's appointments.
-   - **Patients**: search by part of a name, email or phone. Open a patient to see their history and counts.
-   - Open the same day in two tabs, change a status in one, then try a different change in the other: you get "Someone else just changed this appointment".
+   - **Doctors**: add a second doctor, then set their hours on **Availability** (pick them in the chips). Your public page now has a "Choose a doctor" step.
+   - **Team**: invite a second email address of yours as Staff. Without `AUTH_RESEND_KEY` the invite link is printed in the terminal. Open it in a private window, sign in with that address and accept.
+   - As the staff member: the nav has no Team, Doctors or Settings, and `/dashboard/team` sends you back to the overview.
+   - Invite someone as Doctor. After accepting, they only see their own hours and only get status buttons on their own appointments.
+   - Back as owner: change a role and remove a member. Try to demote yourself while you're the only owner (refused). Resend an invite and check the old link stops working, then revoke it.
+   - If one account belongs to two clinics, the header shows a clinic switcher.
 
 ## Environment variables
 
-| Name              | Purpose                                   | New this phase? |
-| ----------------- | ----------------------------------------- | --------------- |
-| `AUTH_RESEND_KEY` | Also sends the owners' new-booking emails | No              |
-| None new          | Phase 3 needs no new configuration        | —               |
+| Name                  | Purpose                                                | New this phase? |
+| --------------------- | ------------------------------------------------------ | --------------- |
+| `AUTH_RESEND_KEY`     | Also sends team invites (otherwise the link is logged) | No              |
+| `NEXT_PUBLIC_APP_URL` | Base URL for invite links                              | No              |
 
 ## Database / migrations
 
-- None. Queries use the existing partial indexes: `Appointment (clinicId, startsAt)` for the calendar, `(clinicId, patientId, startsAt DESC)` for history, and the patient name/email/phone indexes for exact-ish lookups.
+- `20261215000000_team_invitations`: a new tenant-owned `Invitation` table with RLS FORCE and audit triggers, and no DELETE for `clinic_app`. The hand-written SQL adds a partial unique index on `(clinicId, lower(email))` for open invites, plus CHECKs: email is lowercase, role is never OWNER, expiry is after creation. `prisma migrate diff` is empty. Apply with `pnpm db:deploy`.
 
 ## Decisions & trade-offs
 
-- **Agenda-style week grid** instead of a time-grid calendar: simpler, mobile-friendly, and enough for one doctor. A drag-and-drop time grid can come with multi-doctor in Phase 6.
-- **Optimistic concurrency on status** (`from` → `to`), not row locks: no lock is held while the user decides, and stale screens can't override each other.
-- **CANCELLED is final.** Re-activating could collide with a new booking in the freed slot, so staff book again instead.
-- **Staff bookings follow the public slot rules** (working hours, time off, 60-minute notice). They don't notify the owners, since staff made them, but they still email the patient.
-- **Any clinic member** can view and change appointments and patients. Finer permissions come in Phase 6.
-- **Patient search uses `ILIKE '%term%'`**, which can't use the B-tree indexes. That's fine at clinic scale (50-row pages). If a clinic grows to tens of thousands of patients, add `pg_trgm` GIN indexes.
-- The **"Coming up"** card counts today's active appointments in the clinic timezone, and lists the next 5 from now (any day).
+- **Permissions live in code, not the DB.** A fixed role-to-permission table is simpler and fully testable. Custom roles can come later if clinics ask for them.
+- **Doctors see the whole calendar** but only manage their own appointments, so they can cover for each other without editing each other's day.
+- **Invites can't make owners.** Owners promote existing members from the Team page instead, so a leaked link can't grant full control.
+- **Invite tokens are hashed** (SHA-256) and bound to the invited email; accepting needs a session with that exact address.
+- **Doctor profiles survive member removal**, so history and upcoming appointments keep their doctor. The owner can remove the profile separately once it has no upcoming appointments.
+- **The active clinic cookie is only a preference.** It is always matched against the user's real memberships.
+- Phases 4 (billing) and 5 (patient portal) were skipped at the user's request. Nothing in this phase depends on them.
 
 ## Known issues / TODO
 
-- No rescheduling yet: cancel and book again (patient-side reschedule is Phase 5).
-- Cancelling doesn't email the patient yet. Add it with Phase 5's reminder and notification work.
-- Patients can't be edited, merged or deleted from the dashboard yet.
-- Cancel uses `window.confirm` (same as services). Replace both with an AlertDialog during UI polish.
-- The calendar shows the single doctor's appointments; doctor filtering comes with multi-doctor clinics (Phase 6).
-- No subscription gating yet (Phase 4).
+- Appointments can't be moved to another doctor yet (cancel and rebook).
+- Removing a doctor with upcoming appointments is refused, rather than offering to reassign them.
+- Members aren't emailed when their role changes or they're removed.
+- `window.confirm` is still used for destructive actions (remove member or doctor, cancel). Replace it with an AlertDialog during UI polish.
+- Staff can edit every doctor's hours; assigning staff to specific doctors isn't modelled.
+- No subscription gating or plan limits on doctor or seat count yet (Phase 4).
 
 ## Next phase
 
-- **Next:** Phase 4 - Stripe subscriptions, trial, plan limits, gating
-- **Start with:** branch `phase-4-billing` from `main`. Add Stripe products/prices (env), a `/dashboard/billing` page with Checkout (subscription mode, trial) and the Customer Portal, and `app/api/stripe/webhook/route.ts`: verify the signature, then `claimStripeEvent` plus the `Subscription` upsert in one `withSystem` transaction. Subscription state comes only from webhooks. Gate `/dashboard` (except billing/settings) and `/c/[slug]` when the subscription is inactive (rule 6; check in layouts, since `proxy.ts` can't read the DB cheaply). Add plan limits (e.g. services count) and DB tests for webhook idempotency.
+- **Next:** Phase 4 - Stripe subscriptions, trial, plan limits, gating (still open), or Phase 5 - Patient portal
+- **Start with:** for Phase 4, branch `phase-4-billing` from `main`.
+  - Add Stripe products and prices (env) and a `/dashboard/billing` page (owner, `clinic.manage`) with Checkout (subscription mode, trial) and the Customer Portal.
+  - Add `app/api/stripe/webhook/route.ts`: verify the signature, then run `claimStripeEvent` and the `Subscription` upsert in one `withSystem` transaction.
+  - Gate `/dashboard` and `/c/[slug]` on subscription status (rule 6).
+  - Plan limits can now include doctor and team-seat counts (`listDoctors`, `listTeam`).
