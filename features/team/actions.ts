@@ -23,6 +23,12 @@ import { sendEmail } from "@/lib/email/send";
 import { TeamInviteEmail } from "@/lib/email/templates/team-invite";
 import { inviteSchema, inviteTokenSchema, roleChangeSchema } from "./schemas";
 import * as team from "./service";
+import { limitsOf } from "@/lib/billing/access";
+import {
+  doctorLimitMessage,
+  seatLimitMessage,
+  type PlanLimits,
+} from "@/lib/billing/limits";
 
 const TEAM_PATH = "/dashboard/team";
 const idSchema = z.cuid();
@@ -64,9 +70,10 @@ export const inviteMemberAction = async (
   const parsed = inviteSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);
 
-  const result = await team.createInvitation(member, parsed.data);
+  const limits = limitsOf(member.billing);
+  const result = await team.createInvitation(member, parsed.data, limits);
   if (!result.ok) {
-    return errorState(`${parsed.data.email} is already on your team.`, {
+    return errorState(inviteError(result.reason, parsed.data.email, limits), {
       formData,
     });
   }
@@ -94,7 +101,11 @@ export const resendInvitationAction = async (
   if (!idSchema.safeParse(invitationId).success) {
     return errorState("This invitation no longer exists.");
   }
-  const refreshed = await team.refreshInvitation(member, invitationId);
+  const refreshed = await team.refreshInvitation(
+    member,
+    invitationId,
+    limitsOf(member.billing),
+  );
   if (!refreshed) return errorState("This invitation no longer exists.");
   await sendInviteEmail(member, user.name ?? user.email ?? "A colleague", {
     email: refreshed.email,
@@ -119,12 +130,31 @@ export const revokeInvitationAction = async (
     : errorState("This invitation no longer exists.");
 };
 
-const memberChangeError = (reason: "not_found" | "last_owner") =>
+const MEMBER_CHANGE_ERRORS = {
+  last_owner:
+    "A clinic needs at least one owner. Make someone else an owner first.",
+  not_found: "This member is no longer on the team.",
+} as const;
+
+const memberChangeError = (
+  reason: "not_found" | "last_owner" | "doctor_limit",
+  limits: PlanLimits,
+) =>
   errorState(
-    reason === "last_owner"
-      ? "A clinic needs at least one owner. Make someone else an owner first."
-      : "This member is no longer on the team.",
+    reason === "doctor_limit"
+      ? doctorLimitMessage(limits)
+      : MEMBER_CHANGE_ERRORS[reason],
   );
+
+const inviteError = (
+  reason: "already_member" | "seat_limit" | "doctor_limit",
+  email: string,
+  limits: PlanLimits,
+) => {
+  if (reason === "seat_limit") return seatLimitMessage(limits);
+  if (reason === "doctor_limit") return doctorLimitMessage(limits);
+  return `${email} is already on your team.`;
+};
 
 export const changeMemberRoleAction = async (
   membershipId: string,
@@ -134,17 +164,19 @@ export const changeMemberRoleAction = async (
   const parsed = roleChangeSchema.safeParse({ membershipId, role });
   if (!parsed.success) return errorState("Pick a valid role.");
 
+  const limits = limitsOf(member.billing);
   const result = await team.changeMemberRole(
     member,
     parsed.data.membershipId,
     parsed.data.role,
+    limits,
   );
   revalidatePath("/dashboard", "layout");
   return result.ok
     ? successState(
         `Role changed to ${ROLE_LABELS[parsed.data.role].toLowerCase()}.`,
       )
-    : memberChangeError(result.reason);
+    : memberChangeError(result.reason, limits);
 };
 
 export const removeMemberAction = async (
@@ -152,13 +184,13 @@ export const removeMemberAction = async (
 ): Promise<ActionState> => {
   const member = await requirePermission("team.manage");
   if (!idSchema.safeParse(membershipId).success) {
-    return memberChangeError("not_found");
+    return memberChangeError("not_found", limitsOf(member.billing));
   }
   const result = await team.removeMember(member, membershipId);
   revalidatePath("/dashboard", "layout");
   return result.ok
     ? successState("Removed from the team.")
-    : memberChangeError(result.reason);
+    : memberChangeError(result.reason, limitsOf(member.billing));
 };
 
 const ACCEPT_ERRORS = {

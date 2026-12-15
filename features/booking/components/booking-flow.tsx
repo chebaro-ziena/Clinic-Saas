@@ -119,6 +119,15 @@ export const BookingFlow = async ({
     addLocalDays(range.first, index),
   );
 
+  if (!clinic.acceptingBookings) {
+    return (
+      <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
+        This clinic isn&apos;t taking online bookings right now. Please contact
+        the clinic directly.
+      </p>
+    );
+  }
+
   if (clinic.services.length === 0 || clinic.doctors.length === 0) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
