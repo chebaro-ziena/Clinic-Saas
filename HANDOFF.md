@@ -5,91 +5,118 @@
 
 ## Phase
 
-- **Phase:** 6 - Multi-doctor clinics, staff invites, permissions
-- **Branch:** `phase-6-team`
+- **Phase:** 4 - Stripe subscriptions, trial, plan limits, gating
+- **Branch:** `phase-4-billing`
 - **Date:** 2026-12-15
-- **Status:** Ready for testing. Phases 4 and 5 were skipped on request and are still open.
+- **Status:** Ready for testing. The code is tested against a simulated Stripe (signed webhook payloads); a real test-mode checkout needs your Stripe keys (see How to test).
 
 ## Summary
 
-A clinic can now have several doctors and a team. The owner adds doctor profiles, invites doctors and staff by email, and changes or removes their roles. Each role only sees what it may use: doctors manage their own hours and appointments, staff run the front desk, owners do everything. Patients pick a doctor when booking; the step is skipped if there's only one. People who belong to several clinics can switch between them.
+Clinics now pay. Every new clinic gets a 14-day free trial with everything included and no card. The owner picks Starter or Pro on the new Billing page and pays through Stripe Checkout; plan changes, card updates, invoices and cancelling go through the Stripe Customer Portal. Subscription state is only ever written by the Stripe webhook. When the trial ends without a plan, or a subscription ends, the dashboard sends everyone to Billing and the public booking page stops taking bookings. Data is kept. Plans limit the number of doctors and team members.
 
 ## What was built
 
-- **Permissions** in `lib/auth/permissions.ts` (unit-tested): one table maps roles to permissions (`clinic.manage`, `team.manage`, `doctors.manage`, `services.manage`, `availability.manageAll/manageOwn`, `appointments.view/book/manageAll/manageOwn`, `patients.view`). `requirePermission(p)` in `lib/auth/guards.ts` replaces role lists on pages and actions. Doctors can only change their own appointments and hours (`canManageAppointment`, `canManageSchedule`), checked on the server as well as in the UI.
+- **Plans** in `lib/billing/plans.ts`:
 
-  | Role   | Can                                                                                   |
-  | ------ | ------------------------------------------------------------------------------------- |
-  | Owner  | Everything, including settings, team and doctors                                      |
-  | Staff  | Services, every doctor's hours, all appointments, booking, patients                   |
-  | Doctor | Own hours and time off, own appointments (sees the whole calendar), booking, patients |
+  | Plan    | Doctors | Team members | Stripe price env       |
+  | ------- | ------- | ------------ | ---------------------- |
+  | Starter | 1       | 3            | `STRIPE_PRICE_STARTER` |
+  | Pro     | 10      | 25           | `STRIPE_PRICE_PRO`     |
 
-- **Doctors** at `/dashboard/doctors` (owner): add, edit and remove doctor profiles. The list shows whether each has a login and how many upcoming appointments they have. Removing is refused for the last doctor or one with upcoming appointments (soft delete; past appointments keep their doctor). New profiles have no hours, so they aren't bookable until hours are set.
-- **Team** at `/dashboard/team` (owner):
-  - Invite by email as Doctor or Staff. The link is valid for 7 days and stored only as a SHA-256 hash. Re-inviting the same email replaces the old link. Pending invites can be resent or revoked.
-  - Change roles and remove members. A clinic always keeps at least one owner, even when two owners demote each other at the same moment (row locks).
-  - Removing someone keeps their doctor profile and appointments but unlinks their login.
-- **Invite page** at `/invite/[token]` (public): shows the clinic and role. Signed-out users sign in with the invited address and come back. Signed-in users with a different address are told to switch. Accepting is single-use and safe against double clicks, and doctors get a profile created automatically.
-- **Clinic switcher** in the dashboard header for users in several clinics. It uses an `active_clinic` HttpOnly cookie, and only clinics the user really belongs to are accepted.
-- **Multi-doctor booking**: public and staff booking get a "Choose a doctor" step when there's more than one doctor. The doctor is re-checked on the server (`doctorId` in `bookingSchema`). Two doctors can be booked at the same time; the overlap constraint is still per doctor.
-- **Calendar and availability**: doctor filter chips on Appointments (`?doctor=`), the doctor's name on each appointment, a Doctor column in patient history, and a doctor picker on Availability (doctors only see their own).
-- **Nav** only shows the links a role can open, and adds Doctors and Team.
-- Fixed a Cache Components warning on the public booking and confirmation pages (`await connection()` before reading the DB).
+  The free trial gets Pro limits. An unknown price falls back to Starter.
+
+- **Access rules** in `lib/billing/access.ts` (pure, unit-tested):
+  - A live Stripe subscription (ACTIVE or TRIALING) gives access on its plan.
+  - PAST_DUE keeps access while Stripe retries the card. Stripe cancels once retries run out, and the webhook then turns access off.
+  - Otherwise the free trial applies until `Clinic.trialEndsAt`.
+  - Stripe statuses `unpaid`, `incomplete_expired` and `paused` count as cancelled.
+- **Gating** (rule 6): `requireClinicMember` and `requirePermission` now load the clinic's billing access and redirect to `/dashboard/billing` when it's inactive. This covers every page and every server action. Only the billing page and its actions pass `allowInactive`. The public page shows "not taking online bookings right now", and `bookAppointment` re-checks access inside its transaction.
+- **Billing page** at `/dashboard/billing`:
+  - Every member sees the status: trial days left, plan and renewal date, ending, payment failed, or paused.
+  - Only the owner (new `billing.manage` permission) can choose a plan or open "Manage billing" (Customer Portal).
+  - After Checkout, the page waits for the webhook and refreshes itself; it never trusts the redirect.
+  - Without Stripe configured, it says which env vars are missing.
+- **Checkout** (`features/billing/service.ts`):
+  - A Stripe customer is created once per clinic (Stripe idempotency key `customer-<clinicId>`), and only the customer ID is stored.
+  - The Checkout Session is created through `runIdempotent`, and the client's key is also Stripe's `Idempotency-Key` (rule 5).
+  - Free-trial days left (more than 48 hours) carry over as a Stripe trial, so subscribing early costs nothing extra.
+  - Checkout is refused if the clinic already has a live subscription (use the portal to switch).
+- **Webhook** at `app/api/stripe/webhook/route.ts`:
+  - Verifies the signature on the raw body; errors return 400 or 500 so Stripe retries.
+  - Handles `customer.subscription.created/updated/deleted/paused/resumed` and `invoice.payment_failed` (emails the owners).
+  - Events are validated with Zod (`lib/billing/events.ts`) and mapped by Stripe customer ID, not metadata.
+  - `claimStripeEvent` runs in the same transaction as the update, so duplicate deliveries are no-ops.
+  - Out-of-order events are ignored using `Subscription.lastEventAt`. A late "deleted" for a replaced subscription can't end the live one.
+- **Plan limits**: adding a doctor, inviting someone, and making someone a doctor are checked against the plan. Pending invites reserve a seat, so accepting never fails. The checks run under a row lock on the clinic, so two requests can't both take the last slot. The error messages point to Billing.
+- **Nav and banner**: Billing link for owners, and a bar when the trial ends within 3 days or a payment failed.
+- **Skills**: installed Stripe's official skills (`stripe-best-practices`, `stripe-docs`, `stripe-implementation-planner`). The pack's payment-sending, provisioning and Connect skills were removed as not relevant.
 - **Tests**:
-  - 65 unit tests.
-  - 72 DB tests, 15 of them new in `tests/db/team.test.ts`:
-    - invites: replacing the link on re-invite, the one-open-invite rule, refusing existing members, RLS, revoke and expiry, wrong account, concurrent accept
-    - members: the last-owner guard (including concurrent demotion), a role change creating a doctor profile, removal unlinking the login
-    - doctors: two doctors booked at the same time, a doctor from another clinic rejected, the doctor removal guards, doctors limited to their own appointments
-  - 9 e2e tests. The new `e2e/team.spec.ts` accepts an invite, checks the staff-only nav and that Team is blocked, and checks the link works only once.
+  - 89 unit tests, 24 of them new for access rules, plans and event parsing.
+  - 88 DB tests, 16 of them new in `tests/db/billing.test.ts`:
+    - trial and gating: the trial default, booking stopped after the trial, subscription RLS
+    - webhooks: customer linking, activation by webhook, duplicates (also concurrent), stale events, replaced subscription, past-due vs cancelled, unknown customer, side-effect claim
+    - limits: doctors, the concurrent last doctor slot, seats with pending invites, doctor invites, role change
+  - 10 e2e tests. The new `e2e/billing.spec.ts` checks that an expired trial gates the dashboard and booking, a forged webhook is rejected, a signed webhook activates the clinic, and a retried event is a no-op.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (65 unit, 72 DB, 9 e2e)
-3. Manual, with `pnpm dev`, signed in as the clinic owner:
-   - **Doctors**: add a second doctor, then set their hours on **Availability** (pick them in the chips). Your public page now has a "Choose a doctor" step.
-   - **Team**: invite a second email address of yours as Staff. Without `AUTH_RESEND_KEY` the invite link is printed in the terminal. Open it in a private window, sign in with that address and accept.
-   - As the staff member: the nav has no Team, Doctors or Settings, and `/dashboard/team` sends you back to the overview.
-   - Invite someone as Doctor. After accepting, they only see their own hours and only get status buttons on their own appointments.
-   - Back as owner: change a role and remove a member. Try to demote yourself while you're the only owner (refused). Resend an invite and check the old link stops working, then revoke it.
-   - If one account belongs to two clinics, the header shows a clinic switcher.
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (89 unit, 88 DB, 10 e2e). These need no Stripe account.
+3. Stripe test mode, once:
+   - In the Stripe Dashboard (test mode), create two products, **Starter** and **Pro**, each with a monthly price. Put the price IDs in `.env` as `STRIPE_PRICE_STARTER` and `STRIPE_PRICE_PRO`, and the test secret key as `STRIPE_SECRET_KEY`.
+   - Settings → Billing → Customer portal: save the default configuration (allow plan switching between the two products, card updates and cancellation).
+   - Run `stripe listen --forward-to localhost:3000/api/stripe/webhook` and put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`. Restart `pnpm dev`.
+4. Manual, with `pnpm dev`, as the clinic owner:
+   - **Billing** shows "Free trial: 14 days left" for existing clinics, which got 14 days from the migration.
+   - Choose Pro and pay with `4242 4242 4242 4242`. Back on Billing, the page updates to "Pro plan (trial)" within a few seconds, with the first charge at the end of your free trial.
+   - **Manage billing**: switch to Starter, then cancel at period end. Billing shows "ending".
+   - Run `stripe trigger invoice.payment_failed`: the owners get a "Payment failed" email (logged in the terminal without Resend).
+   - To try gating, end the trial in the DB (`pnpm db:studio`, set the clinic's `trialEndsAt` in the past) and cancel the subscription in Stripe. Every page now sends you to Billing, and `/c/<slug>` stops taking bookings. Subscribing again turns both back on.
+   - Limits: on Starter, adding a second doctor or a fourth team member is refused with an upgrade message.
 
 ## Environment variables
 
-| Name                  | Purpose                                                | New this phase? |
-| --------------------- | ------------------------------------------------------ | --------------- |
-| `AUTH_RESEND_KEY`     | Also sends team invites (otherwise the link is logged) | No              |
-| `NEXT_PUBLIC_APP_URL` | Base URL for invite links                              | No              |
+| Name                    | Purpose                                           | New this phase?          |
+| ----------------------- | ------------------------------------------------- | ------------------------ |
+| `STRIPE_SECRET_KEY`     | Stripe API (Checkout, Customer Portal, customers) | Already listed; now used |
+| `STRIPE_WEBHOOK_SECRET` | Verifies webhook signatures                       | Already listed; now used |
+| `STRIPE_PRICE_STARTER`  | Monthly price ID of the Starter product           | Yes                      |
+| `STRIPE_PRICE_PRO`      | Monthly price ID of the Pro product               | Yes                      |
+
+In production, add a Dashboard webhook endpoint at `https://<domain>/api/stripe/webhook` with exactly these events: `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.payment_failed`.
 
 ## Database / migrations
 
-- `20261215000000_team_invitations`: a new tenant-owned `Invitation` table with RLS FORCE and audit triggers, and no DELETE for `clinic_app`. The hand-written SQL adds a partial unique index on `(clinicId, lower(email))` for open invites, plus CHECKs: email is lowercase, role is never OWNER, expiry is after creation. `prisma migrate diff` is empty. Apply with `pnpm db:deploy`.
+- `20261216000000_billing_trial`:
+  - `Clinic.trialEndsAt` (default now + 14 days; existing clinics get 14 days from the migration).
+  - `Subscription.lastEventAt`, for out-of-order webhooks.
+  - `prisma migrate diff` is empty. Apply with `pnpm db:deploy`.
 
 ## Decisions & trade-offs
 
-- **Permissions live in code, not the DB.** A fixed role-to-permission table is simpler and fully testable. Custom roles can come later if clinics ask for them.
-- **Doctors see the whole calendar** but only manage their own appointments, so they can cover for each other without editing each other's day.
-- **Invites can't make owners.** Owners promote existing members from the Team page instead, so a leaked link can't grant full control.
-- **Invite tokens are hashed** (SHA-256) and bound to the invited email; accepting needs a session with that exact address.
-- **Doctor profiles survive member removal**, so history and upcoming appointments keep their doctor. The owner can remove the profile separately once it has no upcoming appointments.
-- **The active clinic cookie is only a preference.** It is always matched against the user's real memberships.
-- Phases 4 (billing) and 5 (patient portal) were skipped at the user's request. Nothing in this phase depends on them.
+- **The free trial needs no card** and is tracked in our DB (`trialEndsAt`). Stripe only gets involved when the owner picks a plan, and the remaining trial days move into Stripe's trial so the first charge is at the original trial end.
+- **Gating lives in the guards, not `proxy.ts`.** The proxy can't query Postgres cheaply, and guarding in `requireClinicMember` also covers server actions. CLAUDE.md rule 6 was updated.
+- **Past due keeps access.** Locking a clinic out on the first failed charge would hurt patients; Stripe's retries decide.
+- **Webhooks map by Stripe customer ID** (Stripe's recommendation), not metadata. The customer is linked before Checkout, so every subscription event finds its clinic.
+- **Order safety by event time** (`lastEventAt`) instead of re-fetching the subscription from Stripe on each event. This needs no extra API call and is testable without network.
+- **Limits are enforced when something is added.** A downgrade doesn't remove existing doctors or members; it only blocks adding more until the clinic is within the plan.
+- **Prices aren't shown in the app.** Stripe Checkout and the portal show the real price, so the app never disagrees with Stripe.
 
 ## Known issues / TODO
 
-- Appointments can't be moved to another doctor yet (cancel and rebook).
-- Removing a doctor with upcoming appointments is refused, rather than offering to reassign them.
-- Members aren't emailed when their role changes or they're removed.
-- `window.confirm` is still used for destructive actions (remove member or doctor, cancel). Replace it with an AlertDialog during UI polish.
-- Staff can edit every doctor's hours; assigning staff to specific doctors isn't modelled.
-- No subscription gating or plan limits on doctor or seat count yet (Phase 4).
+- **Tax:** Stripe Tax is not enabled (`automatic_tax` is off). If you charge US or EU customers, set it up before going live: register in Stripe Tax, set a tax code on each product, then enable `automatic_tax` on Checkout. See https://docs.stripe.com/billing/taxes/collect-taxes.
+- Disputes, refunds and early fraud warnings (`charge.dispute.created`, `charge.refunded`, `radar.early_fraud_warning.created`) aren't handled. Stripe recommends acting on them before going live; for now they're visible only in the Stripe Dashboard.
+- There's no yearly billing, and no seat-based price (plans are flat).
+- Existing clinics got a fresh 14-day trial when the migration ran. Adjust `trialEndsAt` by hand for any clinic that should start paying sooner.
+- The e2e booking test needed a longer timeout (15 s) for the post-booking redirect when all workers run at once. The same step already took most of its 5 s budget before this phase.
+- Phase 5 (patient portal, reminders) is still open.
 
 ## Next phase
 
-- **Next:** Phase 4 - Stripe subscriptions, trial, plan limits, gating (still open), or Phase 5 - Patient portal
-- **Start with:** for Phase 4, branch `phase-4-billing` from `main`.
-  - Add Stripe products and prices (env) and a `/dashboard/billing` page (owner, `clinic.manage`) with Checkout (subscription mode, trial) and the Customer Portal.
-  - Add `app/api/stripe/webhook/route.ts`: verify the signature, then run `claimStripeEvent` and the `Subscription` upsert in one `withSystem` transaction.
-  - Gate `/dashboard` and `/c/[slug]` on subscription status (rule 6).
-  - Plan limits can now include doctor and team-seat counts (`listDoctors`, `listTeam`).
+- **Next:** Phase 5 - Patient portal (cancel/reschedule), reminders (cron), optional SMS
+- **Start with:** branch `phase-5-portal` from `main`.
+  - Patient sign-in (magic link, role PATIENT) leading to `/portal`, listing their appointments across clinics. Resolve them via `Patient.email` with `withSystem`, then use `withTenant` per clinic.
+  - Cancel through `checkTransition` (rule 19).
+  - Reschedule as a new booking with the old one cancelled in one transaction (overlap constraint, idempotency key).
+  - Reminder emails from a cron route (signed or secret-protected) that finds tomorrow's CONFIRMED appointments and sends them exactly once (a `reminderSentAt` column claimed with a conditional update).
+  - Respect billing: skip reminders for inactive clinics (`accessFromBilling`).
