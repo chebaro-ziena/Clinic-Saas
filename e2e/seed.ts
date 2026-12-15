@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { e2eDatabase } from "../playwright.config";
 
 export type SeededClinic = {
+  clinicId: string;
   slug: string;
   serviceName: string;
   /** Database session token for the owner (cookie `authjs.session-token`). */
@@ -110,5 +111,48 @@ export const seedClinic = async ({
   } finally {
     await client.end();
   }
-  return { slug, serviceName: "Consultation", sessionToken };
+  return { clinicId, slug, serviceName: "Consultation", sessionToken };
+};
+
+export type SeededInvite = {
+  token: string;
+  /** Session token of the invited (already signed-in) user. */
+  inviteeSessionToken: string;
+};
+
+/** Creates an open STAFF invite for a new signed-in user of `clinicId`. */
+export const seedInvite = async (clinicId: string): Promise<SeededInvite> => {
+  const client = new Client({ connectionString: e2eDatabase.owner });
+  await client.connect();
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const userId = id();
+  const email = `invitee-${randomUUID().slice(0, 8)}@example.com`;
+  const inviteeSessionToken = randomUUID();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.bypass_rls', 'on', true)");
+    await client.query(
+      `INSERT INTO "User" ("id", "email", "name", "updatedAt")
+       VALUES ($1, $2, 'Sam Staff', now())`,
+      [userId, email],
+    );
+    await client.query(
+      `INSERT INTO "Session" ("sessionToken", "userId", "expires")
+       VALUES ($1, $2, now() + interval '1 day')`,
+      [inviteeSessionToken, userId],
+    );
+    await client.query(
+      `INSERT INTO "Invitation" ("id", "clinicId", "email", "role", "tokenHash", "expiresAt", "updatedAt")
+       VALUES ($1, $2, $3, 'STAFF', $4, now() + interval '7 days', now())`,
+      [id(), clinicId, email, tokenHash],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    await client.end();
+  }
+  return { token, inviteeSessionToken };
 };
