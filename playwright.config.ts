@@ -12,6 +12,9 @@ export const e2eStripe = {
   prices: { starter: "price_e2e_starter", pro: "price_e2e_pro" },
 };
 
+/** Test-only secret for the reminders cron route. */
+export const e2eCronSecret = "cron_e2e_test_only";
+
 /** E2E tests run against a production server wired to the test database. */
 export const e2eDatabase = {
   app: `postgresql://clinic_app:clinic_app@${dbHost}/clinic_saas_test?schema=public`,
@@ -45,6 +48,7 @@ export default defineConfig({
       STRIPE_WEBHOOK_SECRET: e2eStripe.webhookSecret,
       STRIPE_PRICE_STARTER: e2eStripe.prices.starter,
       STRIPE_PRICE_PRO: e2eStripe.prices.pro,
+      CRON_SECRET: e2eCronSecret,
     },
   },
 });

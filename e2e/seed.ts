@@ -4,6 +4,8 @@ import { e2eDatabase } from "../playwright.config";
 
 export type SeededClinic = {
   clinicId: string;
+  doctorId: string;
+  serviceId: string;
   slug: string;
   serviceName: string;
   /** Database session token for the owner (cookie `authjs.session-token`). */
@@ -112,8 +114,8 @@ export const seedClinic = async ({
           doctorId,
           serviceId,
           patientId,
-          startsAt,
-          new Date(startsAt.getTime() + 30 * 60_000),
+          startsAt.toISOString(),
+          new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
         ],
       );
     }
@@ -124,7 +126,14 @@ export const seedClinic = async ({
   } finally {
     await client.end();
   }
-  return { clinicId, slug, serviceName: "Consultation", sessionToken };
+  return {
+    clinicId,
+    doctorId,
+    serviceId,
+    slug,
+    serviceName: "Consultation",
+    sessionToken,
+  };
 };
 
 export type SeededInvite = {
@@ -168,4 +177,68 @@ export const seedInvite = async (clinicId: string): Promise<SeededInvite> => {
     await client.end();
   }
   return { token, inviteeSessionToken };
+};
+
+export type SeededPatient = {
+  email: string;
+  sessionToken: string;
+  appointmentId: string;
+  /** Start of the seeded appointment (UTC, 10:00 three days from now). */
+  startsAt: Date;
+};
+
+/** A signed-in patient user with one confirmed appointment in the clinic. */
+export const seedPatient = async (
+  clinic: SeededClinic,
+): Promise<SeededPatient> => {
+  const client = new Client({ connectionString: e2eDatabase.owner });
+  await client.connect();
+  const email = `patient-${randomUUID().slice(0, 8)}@example.com`;
+  const userId = id();
+  const patientId = id();
+  const appointmentId = id();
+  const sessionToken = randomUUID();
+  const startsAt = new Date();
+  startsAt.setUTCDate(startsAt.getUTCDate() + 3);
+  startsAt.setUTCHours(10, 0, 0, 0);
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.bypass_rls', 'on', true)");
+    await client.query(
+      `INSERT INTO "User" ("id", "email", "name", "updatedAt") VALUES ($1, $2, 'Pia Patient', now())`,
+      [userId, email],
+    );
+    await client.query(
+      `INSERT INTO "Session" ("sessionToken", "userId", "expires")
+       VALUES ($1, $2, now() + interval '1 day')`,
+      [sessionToken, userId],
+    );
+    await client.query(
+      `INSERT INTO "Patient" ("id", "clinicId", "name", "email", "updatedAt")
+       VALUES ($1, $2, 'Pia Patient', $3, now())`,
+      [patientId, clinic.clinicId, email],
+    );
+    await client.query(
+      `INSERT INTO "Appointment" ("id", "clinicId", "doctorId", "serviceId", "patientId", "startsAt", "endsAt", "status", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'CONFIRMED', now())`,
+      [
+        appointmentId,
+        clinic.clinicId,
+        clinic.doctorId,
+        clinic.serviceId,
+        patientId,
+        // ISO strings: node-postgres would send Dates in the machine's local
+        // time, and "timestamp" columns drop the offset.
+        startsAt.toISOString(),
+        new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
+      ],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    await client.end();
+  }
+  return { email, sessionToken, appointmentId, startsAt };
 };
