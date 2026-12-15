@@ -5,118 +5,104 @@
 
 ## Phase
 
-- **Phase:** 4 - Stripe subscriptions, trial, plan limits, gating
-- **Branch:** `phase-4-billing`
+- **Phase:** 5 - Patient portal (cancel/reschedule), reminders (cron), optional SMS
+- **Branch:** `phase-5-portal`
 - **Date:** 2026-12-15
-- **Status:** Ready for testing. The code is tested against a simulated Stripe (signed webhook payloads); a real test-mode checkout needs your Stripe keys (see How to test).
+- **Status:** Ready for testing. SMS was deferred (optional); see Known issues.
 
 ## Summary
 
-Clinics now pay. Every new clinic gets a 14-day free trial with everything included and no card. The owner picks Starter or Pro on the new Billing page and pays through Stripe Checkout; plan changes, card updates, invoices and cancelling go through the Stripe Customer Portal. Subscription state is only ever written by the Stripe webhook. When the trial ends without a plan, or a subscription ends, the dashboard sends everyone to Billing and the public booking page stops taking bookings. Data is kept. Plans limit the number of doctors and team members.
+Patients can now manage their own appointments. They sign in at `/portal` with the email they booked with, see every appointment they have at any clinic, and can cancel or move one online until 24 hours before it starts. The clinic's owners get an email for each change. Patients also get a reminder email about a day before, from an hourly cron job that sends each reminder at most once. When staff cancel an appointment, the patient now gets an email too.
 
 ## What was built
 
-- **Plans** in `lib/billing/plans.ts`:
-
-  | Plan    | Doctors | Team members | Stripe price env       |
-  | ------- | ------- | ------------ | ---------------------- |
-  | Starter | 1       | 3            | `STRIPE_PRICE_STARTER` |
-  | Pro     | 10      | 25           | `STRIPE_PRICE_PRO`     |
-
-  The free trial gets Pro limits. An unknown price falls back to Starter.
-
-- **Access rules** in `lib/billing/access.ts` (pure, unit-tested):
-  - A live Stripe subscription (ACTIVE or TRIALING) gives access on its plan.
-  - PAST_DUE keeps access while Stripe retries the card. Stripe cancels once retries run out, and the webhook then turns access off.
-  - Otherwise the free trial applies until `Clinic.trialEndsAt`.
-  - Stripe statuses `unpaid`, `incomplete_expired` and `paused` count as cancelled.
-- **Gating** (rule 6): `requireClinicMember` and `requirePermission` now load the clinic's billing access and redirect to `/dashboard/billing` when it's inactive. This covers every page and every server action. Only the billing page and its actions pass `allowInactive`. The public page shows "not taking online bookings right now", and `bookAppointment` re-checks access inside its transaction.
-- **Billing page** at `/dashboard/billing`:
-  - Every member sees the status: trial days left, plan and renewal date, ending, payment failed, or paused.
-  - Only the owner (new `billing.manage` permission) can choose a plan or open "Manage billing" (Customer Portal).
-  - After Checkout, the page waits for the webhook and refreshes itself; it never trusts the redirect.
-  - Without Stripe configured, it says which env vars are missing.
-- **Checkout** (`features/billing/service.ts`):
-  - A Stripe customer is created once per clinic (Stripe idempotency key `customer-<clinicId>`), and only the customer ID is stored.
-  - The Checkout Session is created through `runIdempotent`, and the client's key is also Stripe's `Idempotency-Key` (rule 5).
-  - Free-trial days left (more than 48 hours) carry over as a Stripe trial, so subscribing early costs nothing extra.
-  - Checkout is refused if the clinic already has a live subscription (use the portal to switch).
-- **Webhook** at `app/api/stripe/webhook/route.ts`:
-  - Verifies the signature on the raw body; errors return 400 or 500 so Stripe retries.
-  - Handles `customer.subscription.created/updated/deleted/paused/resumed` and `invoice.payment_failed` (emails the owners).
-  - Events are validated with Zod (`lib/billing/events.ts`) and mapped by Stripe customer ID, not metadata.
-  - `claimStripeEvent` runs in the same transaction as the update, so duplicate deliveries are no-ops.
-  - Out-of-order events are ignored using `Subscription.lastEventAt`. A late "deleted" for a replaced subscription can't end the live one.
-- **Plan limits**: adding a doctor, inviting someone, and making someone a doctor are checked against the plan. Pending invites reserve a seat, so accepting never fails. The checks run under a row lock on the clinic, so two requests can't both take the last slot. The error messages point to Billing.
-- **Nav and banner**: Billing link for owners, and a bar when the trial ends within 3 days or a payment failed.
-- **Skills**: installed Stripe's official skills (`stripe-best-practices`, `stripe-docs`, `stripe-implementation-planner`). The pack's payment-sending, provisioning and Connect skills were removed as not relevant.
+- **Portal** at `/portal`:
+  - Signing in links the user to their patient records in every clinic by email, ignoring case (`linkPatientRecords`). Auth.js has verified that email through the magic link or Google. Records already linked to another account are left alone.
+  - Upcoming appointments are shown separately from past and cancelled ones, with the clinic, doctor, phone and time in the clinic's timezone.
+  - "Book again" links point to the clinic's public page.
+- **Cancel** (`cancelAsPatient`): uses the same rules as staff (`checkTransition`, optimistic `from`, rule 19) plus the 24-hour notice. The slot is free again right away.
+- **Reschedule** at `/portal/appointments/[id]/reschedule` (`rescheduleAsPatient`):
+  - Same doctor and service. The patient picks a day, then a free time.
+  - The old appointment is cancelled and the new one created in **one transaction**, so a failed move leaves the original untouched.
+  - The old slot is freed first, so the new time may overlap it. The new time is checked like a new booking, and the overlap constraint is the final guard.
+  - Exactly once per idempotency key (rule 5), so a double click moves the appointment once. If two moves of the same appointment run at once, exactly one wins.
+  - Refused within 24 hours or when the clinic isn't active (no subscription or trial).
+- **Ownership**: every portal action resolves the appointment through `getOwnedAppointment`, which requires the patient record to be linked to the signed-in user. It then works in `withTenant` with the user as audit actor. Portal actions use `requireUser` (documented as a rule 3 exception in CLAUDE.md).
+- **Reminders** (`features/reminders/service.ts`, `app/api/cron/reminders/route.ts`):
+  - `POST /api/cron/reminders` with `Authorization: Bearer $CRON_SECRET` (constant-time compare). Run it hourly.
+  - It finds active appointments starting within 24 hours whose reminder isn't sent yet. It skips appointments booked less than 30 hours ahead, since the confirmation was enough, and clinics that aren't active.
+  - Each reminder is claimed (`reminderSentAt`) before sending, so overlapping runs send it once. If the send fails, the claim is released and the next run retries.
+- **Emails**:
+  - Confirmations now link to the portal.
+  - The patient gets a new confirmation when an appointment is moved, with the old time and a calendar invite.
+  - The patient gets a cancellation email whether they cancelled or the clinic did.
+  - Owners get "cancelled" or "moved" emails when a patient changes something online.
+  - The reminder email is new.
+- **Links**: the booking confirmation page and the onboarding screen point patients to My appointments. The confirmation page no longer shows the patient's email, since anyone with its link can open it.
+- **Rules** in `lib/scheduling/patient-policy.ts` (unit-tested): 24-hour change notice, reminder 24 hours ahead, and a minimum 6-hour gap after booking.
+- **Fixed in the e2e seed**: node-postgres sent JS dates in the machine's local timezone, so seeded appointments were stored at the wrong hour. The seed now passes ISO strings.
 - **Tests**:
-  - 89 unit tests, 24 of them new for access rules, plans and event parsing.
-  - 88 DB tests, 16 of them new in `tests/db/billing.test.ts`:
-    - trial and gating: the trial default, booking stopped after the trial, subscription RLS
-    - webhooks: customer linking, activation by webhook, duplicates (also concurrent), stale events, replaced subscription, past-due vs cancelled, unknown customer, side-effect claim
-    - limits: doctors, the concurrent last doctor slot, seats with pending invites, doctor invites, role change
-  - 10 e2e tests. The new `e2e/billing.spec.ts` checks that an expired trial gates the dashboard and booking, a forged webhook is rejected, a signed webhook activates the clinic, and a retried event is a no-op.
+  - 93 unit tests.
+  - 99 DB tests, 11 of them new in `tests/db/portal.test.ts`:
+    - access: linking across clinics in any letter case, a stranger can't see, cancel or move an appointment
+    - cancel: freeing the slot, the 24-hour notice, a stale status
+    - reschedule: replays, moving onto the old slot, a taken time leaving the original, concurrent moves, notice and billing checks
+    - reminders: sent exactly once with overlapping runs; late bookings, far-off appointments and inactive clinics skipped
+  - 12 e2e tests. The new `e2e/portal.spec.ts` reschedules and then cancels through the real pages, and checks that the cron route rejects a wrong secret.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (89 unit, 88 DB, 10 e2e). These need no Stripe account.
-3. Stripe test mode, once:
-   - In the Stripe Dashboard (test mode), create two products, **Starter** and **Pro**, each with a monthly price. Put the price IDs in `.env` as `STRIPE_PRICE_STARTER` and `STRIPE_PRICE_PRO`, and the test secret key as `STRIPE_SECRET_KEY`.
-   - Settings → Billing → Customer portal: save the default configuration (allow plan switching between the two products, card updates and cancellation).
-   - Run `stripe listen --forward-to localhost:3000/api/stripe/webhook` and put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`. Restart `pnpm dev`.
-4. Manual, with `pnpm dev`, as the clinic owner:
-   - **Billing** shows "Free trial: 14 days left" for existing clinics, which got 14 days from the migration.
-   - Choose Pro and pay with `4242 4242 4242 4242`. Back on Billing, the page updates to "Pro plan (trial)" within a few seconds, with the first charge at the end of your free trial.
-   - **Manage billing**: switch to Starter, then cancel at period end. Billing shows "ending".
-   - Run `stripe trigger invoice.payment_failed`: the owners get a "Payment failed" email (logged in the terminal without Resend).
-   - To try gating, end the trial in the DB (`pnpm db:studio`, set the clinic's `trialEndsAt` in the past) and cancel the subscription in Stripe. Every page now sends you to Billing, and `/c/<slug>` stops taking bookings. Subscribing again turns both back on.
-   - Limits: on Starter, adding a second doctor or a fourth team member is refused with an upgrade message.
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (93 unit, 99 DB, 12 e2e)
+3. Add `CRON_SECRET` to `.env` (`openssl rand -hex 32`) and restart `pnpm dev`.
+4. Manual:
+   - Book on your public page `/c/<slug>` with an email you can sign in with. The confirmation email (logged in the terminal without Resend) now links to the portal.
+   - In a private window, open `/portal` and sign in with that email. Your appointment is listed.
+   - **Reschedule**: pick another day and time, then "Move to …". You land on My appointments with "Your appointment was moved". The dashboard calendar shows the old one cancelled and the new one confirmed, and the owner gets a "Moved" email.
+   - **Cancel**: confirm the dialog. The time is free again on the public page, the patient gets a cancellation email, and the owner gets one too.
+   - Appointments less than 24 hours away show no Reschedule or Cancel buttons.
+   - From the dashboard, cancel an appointment as staff: the patient gets an email saying the clinic cancelled it.
+   - **Reminders**: book something more than 30 hours ahead, then set its `startsAt` to about 20 hours from now in `pnpm db:studio`. Run `curl -X POST -H "Authorization: Bearer <CRON_SECRET>" localhost:3000/api/cron/reminders`. The response shows `sent: 1`, and running it again shows `sent: 0`.
 
 ## Environment variables
 
-| Name                    | Purpose                                           | New this phase?          |
-| ----------------------- | ------------------------------------------------- | ------------------------ |
-| `STRIPE_SECRET_KEY`     | Stripe API (Checkout, Customer Portal, customers) | Already listed; now used |
-| `STRIPE_WEBHOOK_SECRET` | Verifies webhook signatures                       | Already listed; now used |
-| `STRIPE_PRICE_STARTER`  | Monthly price ID of the Starter product           | Yes                      |
-| `STRIPE_PRICE_PRO`      | Monthly price ID of the Pro product               | Yes                      |
+| Name          | Purpose                                                        | New this phase? |
+| ------------- | -------------------------------------------------------------- | --------------- |
+| `CRON_SECRET` | Bearer token for `POST /api/cron/reminders` (hourly scheduler) | Yes             |
 
-In production, add a Dashboard webhook endpoint at `https://<domain>/api/stripe/webhook` with exactly these events: `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.payment_failed`.
+In production, schedule the cron call hourly, for example from host cron or a small scheduler container next to the app: `0 * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<domain>/api/cron/reminders`. This will be part of the Docker deploy in Phase 7.
 
 ## Database / migrations
 
-- `20261216000000_billing_trial`:
-  - `Clinic.trialEndsAt` (default now + 14 days; existing clinics get 14 days from the migration).
-  - `Subscription.lastEventAt`, for out-of-order webhooks.
+- `20261217000000_portal_reminders`:
+  - `Appointment.reminderSentAt` column.
+  - Partial indexes (rule 16): `Patient (lower(email))` and `Patient (userId)` for portal linking; `Appointment (patientId, startsAt DESC)` for the cross-clinic list; `Appointment (startsAt) WHERE reminderSentAt IS NULL AND status IN (PENDING, CONFIRMED)` for the cron job.
   - `prisma migrate diff` is empty. Apply with `pnpm db:deploy`.
 
 ## Decisions & trade-offs
 
-- **The free trial needs no card** and is tracked in our DB (`trialEndsAt`). Stripe only gets involved when the owner picks a plan, and the remaining trial days move into Stripe's trial so the first charge is at the original trial end.
-- **Gating lives in the guards, not `proxy.ts`.** The proxy can't query Postgres cheaply, and guarding in `requireClinicMember` also covers server actions. CLAUDE.md rule 6 was updated.
-- **Past due keeps access.** Locking a clinic out on the first failed charge would hurt patients; Stripe's retries decide.
-- **Webhooks map by Stripe customer ID** (Stripe's recommendation), not metadata. The customer is linked before Checkout, so every subscription event finds its clinic.
-- **Order safety by event time** (`lastEventAt`) instead of re-fetching the subscription from Stripe on each event. This needs no extra API call and is testable without network.
-- **Limits are enforced when something is added.** A downgrade doesn't remove existing doctors or members; it only blocks adding more until the clinic is within the plan.
-- **Prices aren't shown in the app.** Stripe Checkout and the portal show the real price, so the app never disagrees with Stripe.
+- **Portal identity is the verified email.** Booking stays account-free, and patients sign in with the same address later. No password, no separate patient signup.
+- **Rescheduling is cancel plus create in one transaction**, not editing the time in place. History stays truthful (the old row is CANCELLED, and the audit log has both), and the new time goes through exactly the same slot checks as a new booking.
+- **The 24-hour notice is a fixed constant** (`PATIENT_CHANGE_NOTICE_HOURS`). A per-clinic setting could go into `Clinic.details` later.
+- **Reminders are sent at most once.** Claim before send, release on failure: a crash between claiming and sending loses at most that one reminder instead of risking duplicates.
+- **Patients can always cancel online** (with 24 hours' notice), even when the clinic's subscription lapsed. Rescheduling counts as booking, so it's blocked then.
+- **Reschedule keeps the same doctor and service.** Changing either is a new booking.
 
 ## Known issues / TODO
 
-- **Tax:** Stripe Tax is not enabled (`automatic_tax` is off). If you charge US or EU customers, set it up before going live: register in Stripe Tax, set a tax code on each product, then enable `automatic_tax` on Checkout. See https://docs.stripe.com/billing/taxes/collect-taxes.
-- Disputes, refunds and early fraud warnings (`charge.dispute.created`, `charge.refunded`, `radar.early_fraud_warning.created`) aren't handled. Stripe recommends acting on them before going live; for now they're visible only in the Stripe Dashboard.
-- There's no yearly billing, and no seat-based price (plans are flat).
-- Existing clinics got a fresh 14-day trial when the migration ran. Adjust `trialEndsAt` by hand for any clinic that should start paying sooner.
-- The e2e booking test needed a longer timeout (15 s) for the post-booking redirect when all workers run at once. The same step already took most of its 5 s budget before this phase.
-- Phase 5 (patient portal, reminders) is still open.
+- **SMS reminders are not built** (optional in the roadmap). The reminder service is the place to add a Twilio sender, plus a phone opt-in on the booking form.
+- The reschedule page offers times on the normal slot grid, which excludes the appointment's own current slot.
+- Patients can't edit their name or phone in the portal yet.
+- A patient whose email has a different letter case in two clinics is linked to both (intended), but if staff change a patient's email after linking, the link stays with the old account.
+- `window.confirm` is still used for cancel (portal and dashboard). Replace it with an AlertDialog during UI polish.
+- Disputes, refunds and Stripe Tax are still open from Phase 4.
 
 ## Next phase
 
-- **Next:** Phase 5 - Patient portal (cancel/reschedule), reminders (cron), optional SMS
-- **Start with:** branch `phase-5-portal` from `main`.
-  - Patient sign-in (magic link, role PATIENT) leading to `/portal`, listing their appointments across clinics. Resolve them via `Patient.email` with `withSystem`, then use `withTenant` per clinic.
-  - Cancel through `checkTransition` (rule 19).
-  - Reschedule as a new booking with the old one cancelled in one transaction (overlap constraint, idempotency key).
-  - Reminder emails from a cron route (signed or secret-protected) that finds tomorrow's CONFIRMED appointments and sends them exactly once (a `reminderSentAt` column claimed with a conditional update).
-  - Respect billing: skip reminders for inactive clinics (`accessFromBilling`).
+- **Next:** Phase 7 - Super-admin, analytics, i18n (Arabic RTL + English), SEO, audit logs, and the Docker deploy
+- **Start with:** branch `phase-7-admin` from `main`.
+  - `/admin` for `Role.ADMIN`: clinics, subscriptions, usage, and `withSystem` reads only.
+  - An audit log viewer per clinic (`AuditLog` is append-only).
+  - i18n with Arabic RTL.
+  - Metadata and sitemap for public booking pages.
+  - The production `Dockerfile`, plus a compose file for app, Postgres and the hourly reminders cron.

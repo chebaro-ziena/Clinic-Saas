@@ -45,9 +45,9 @@ app/
   dashboard/(shell)/        doctor/staff area with nav: overview, appointments (day/week + new), patients, doctors, services, availability, team, billing, settings
   invite/[token]/           accept a team invitation
   c/[clinicSlug]/           public booking page (URL-driven steps: ?service&date&time)
-  portal/                   patient area
+  portal/                   patient area: my appointments, cancel, reschedule (sign in with the booking email)
   admin/                    platform super-admin
-  api/                      route handlers (auth, stripe webhook)
+  api/                      route handlers (auth, stripe webhook, cron/reminders)
 features/<feature>/         one folder per domain feature:
   schemas.ts                Zod schemas (shared by client and server)
   service.ts                DB logic via withTenant/withSystem ("server-only"), unit of DB tests
@@ -81,7 +81,7 @@ Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible 
 
 1. **Tenant isolation (RLS)**: all tenant tables have Postgres Row Level Security (FORCE) keyed on `app.clinic_id`. The app connects as the least-privilege role `clinic_app` (`DATABASE_URL`). Migrations use the owner role (`MIGRATE_DATABASE_URL`). Access tenant data **only** inside `withTenant({ clinicId, userId }, tx => ...)` from `lib/db/tenant.ts`. Use `withSystem` only for trusted cross-tenant work (public slug lookup, onboarding, membership listing, webhooks). The bare `db` client sees no tenant rows (fail closed) and is for Auth.js tables only. Still add `clinicId` to queries; RLS is the safety net.
 2. **Time**: store UTC in the DB. Convert to the clinic's timezone only at the UI and email edges.
-3. **Mutations**: Server Actions in `features/*/actions.ts`. Each one calls `requirePermission(permission)` (role-to-permission table in `lib/auth/permissions.ts`; plus `canManageAppointment`/`canManageSchedule` for doctor-owned rows), parses input with Zod, calls the feature `service.ts`, then `revalidatePath`. Forms use `useActionState` + `ActionState` (`lib/actions/action-state.ts`), show field errors via `Field`, keep input on error with `valueOr`, and toast via `useActionToast`. Validate ids from the client (`z.cuid()`). Roles: OWNER does everything (settings, team, doctors); STAFF runs services, every doctor’s hours and all appointments; DOCTOR manages only their own hours and appointments. Exception: the public booking action (`features/booking/actions.ts`) has no session; it resolves the clinic from the slug and re-checks the slot server-side.
+3. **Mutations**: Server Actions in `features/*/actions.ts`. Each one calls `requirePermission(permission)` (role-to-permission table in `lib/auth/permissions.ts`; plus `canManageAppointment`/`canManageSchedule` for doctor-owned rows), parses input with Zod, calls the feature `service.ts`, then `revalidatePath`. Forms use `useActionState` + `ActionState` (`lib/actions/action-state.ts`), show field errors via `Field`, keep input on error with `valueOr`, and toast via `useActionToast`. Validate ids from the client (`z.cuid()`). Roles: OWNER does everything (settings, team, doctors); STAFF runs services, every doctor’s hours and all appointments; DOCTOR manages only their own hours and appointments. Exceptions: the public booking action (`features/booking/actions.ts`) has no session; it resolves the clinic from the slug and re-checks the slot server-side. Patient portal actions (`features/portal/actions.ts`) use `requireUser`, and the service checks ownership (`getOwnedAppointment`: the patient record is linked to the user) before working in `withTenant`.
 4. **Double booking**: the `Appointment_no_overlap` exclusion constraint rejects overlapping `[startsAt, endsAt)` for the same clinic and doctor (PENDING/CONFIRMED, not soft-deleted). Composite FKs `(doctorId|serviceId|patientId, clinicId)` guarantee related rows belong to the same clinic. Create bookings in `withTenant`, catch `isOverlapViolation(e)` and map it to `SlotUnavailableError` (`lib/db/errors.ts`). Never weaken these constraints.
 5. **Payments & idempotency (ACID)**: every money-moving or booking mutation takes a client-generated idempotency key and runs inside `withTenant` via `runIdempotent` (`lib/db/idempotency.ts`). The same key is sent to Stripe as `Idempotency-Key`. `Payment.(clinicId, idempotencyKey)` is unique. Stripe webhooks call `claimStripeEvent` (`lib/billing/stripe-events.ts`) in the same transaction as their effects and skip duplicates. Subscription state comes **only** from webhooks, never from client redirects.
 6. **Gating**: a clinic needs a running free trial (`Clinic.trialEndsAt`) or a live subscription (`lib/billing/access.ts`). `requireClinicMember`/`requirePermission` redirect to `/dashboard/billing` otherwise; only the billing page and its actions pass `allowInactive`. Public booking shows `acceptingBookings` and `bookAppointment` re-checks it. `proxy.ts` only checks the session cookie (it can't query the DB cheaply). Plan limits (doctors, seats) are passed from `limitsOf(member.billing)` into the services, which enforce them under `lockClinicForLimits`.
@@ -130,7 +130,7 @@ Project skills live in `.claude/skills/` (tracked in `skills-lock.json`, install
 - [x] Phase 2: Slot engine + public booking `/c/[slug]` + confirmation email (MVP)
 - [x] Phase 3: Doctor dashboard (calendar, appointment status, patients)
 - [x] Phase 4: Stripe subscriptions, trial, plan limits, gating
-- [ ] Phase 5: Patient portal (cancel/reschedule), reminders (cron), optional SMS
+- [x] Phase 5: Patient portal (cancel/reschedule), reminders (cron), optional SMS (SMS deferred)
 - [x] Phase 6: Multi-doctor clinics, staff invites, permissions
 - [ ] Phase 7: Super-admin, analytics, i18n (Arabic RTL + English), SEO, audit logs
 - Later: payment at booking, video visits, custom domains, mobile app
