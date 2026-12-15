@@ -127,7 +127,7 @@ export const bookingWindow = (timeZone: string, now = new Date()) => {
   return { first, last: addLocalDays(first, BOOKING_WINDOW_DAYS - 1) };
 };
 
-type SlotRequest = {
+export type SlotRequest = {
   clinicId: ClinicId;
   timeZone: string;
   doctorId: string;
@@ -136,7 +136,8 @@ type SlotRequest = {
   now: Date;
 };
 
-const loadSlots = async (
+/** Free slots for one doctor and day, inside the caller's transaction. */
+export const loadSlots = async (
   tx: TxClient,
   { clinicId, timeZone, doctorId, durationMinutes, date, now }: SlotRequest,
 ): Promise<Date[]> => {
