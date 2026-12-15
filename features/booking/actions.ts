@@ -1,24 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import {
   errorState,
   validationErrorState,
   type ActionState,
 } from "@/lib/actions/action-state";
-import {
-  IdempotencyConflictError,
-  SlotUnavailableError,
-} from "@/lib/db/errors";
-import { sendBookingConfirmation } from "./email";
 import { bookingSchema } from "./schemas";
-import {
-  bookAppointment,
-  BookingNotAllowedError,
-  getBookingDetails,
-  getPublicClinic,
-} from "./service";
+import { getPublicClinic } from "./service";
+import { submitBooking } from "./submit";
 
 /**
  * Public action: patients book without an account. The clinic comes from the
@@ -35,45 +25,7 @@ export const bookAppointmentAction = async (
   const clinic = await getPublicClinic(clinicSlug);
   if (!clinic) return errorState("This clinic is not taking bookings.");
 
-  let appointmentId: string;
-  try {
-    const result = await bookAppointment(clinic, parsed.data);
-    appointmentId = result.appointmentId;
-    if (result.created) {
-      after(async () => {
-        const details = await getBookingDetails(clinic.id, appointmentId);
-        if (!details) return;
-        await sendBookingConfirmation({
-          clinic,
-          appointment: {
-            id: details.id,
-            startsAt: details.startsAt,
-            endsAt: details.endsAt,
-            serviceName: details.service.name,
-            doctorName: details.doctor.name,
-            patientName: details.patient.name,
-            patientEmail: details.patient.email,
-          },
-        }).catch((error: unknown) => {
-          console.error("[booking] confirmation email failed", error);
-        });
-      });
-    }
-  } catch (error) {
-    if (error instanceof SlotUnavailableError) {
-      return errorState(
-        "Sorry, that time was just taken. Please pick another slot.",
-        { formData },
-      );
-    }
-    if (error instanceof BookingNotAllowedError) {
-      return errorState(error.message, { formData });
-    }
-    if (error instanceof IdempotencyConflictError) {
-      return errorState("Please reload the page and try again.");
-    }
-    throw error;
-  }
-
-  redirect(`/c/${clinic.slug}/booked/${appointmentId}`);
+  const result = await submitBooking({ clinic, input: parsed.data, formData });
+  if (!result.ok) return result.state;
+  redirect(`/c/${clinic.slug}/booked/${result.appointmentId}`);
 };

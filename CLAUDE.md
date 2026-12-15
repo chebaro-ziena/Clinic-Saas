@@ -42,7 +42,7 @@ app/
   (marketing)/              landing, pricing
   (auth)/sign-in/           sign-in
   dashboard/onboarding/     first-run clinic setup (no nav)
-  dashboard/(shell)/        doctor/staff area with nav: overview, services, availability, settings
+  dashboard/(shell)/        doctor/staff area with nav: overview, appointments (day/week + new), patients, services, availability, settings
   c/[clinicSlug]/           public booking page (URL-driven steps: ?service&date&time)
   portal/                   patient area
   admin/                    platform super-admin
@@ -95,7 +95,8 @@ Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible 
 16. **Indexes**: tenant lookups use composite partial indexes `(clinicId, …) WHERE "deletedAt" IS NULL` (in migration SQL). New query patterns get a matching partial index. Raw SQL objects Prisma can't model live in migration SQL. After `prisma migrate dev`, check the generated SQL doesn't drop them (`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` must be empty).
 17. **Clinic.details** is JSONB (`@db.JsonB`, must be an object, GIN-indexed). Validate writes with `clinicDetailsSchema` (`lib/validation/clinic.ts`).
 18. **DB tests**: changes to schema, RLS, constraints or `lib/db` need integration tests in `tests/db/` (`pnpm test:db`, runs on the `clinic_saas_test` DB). Never run `prisma migrate reset` without explicit user consent.
-19. **Cache Components**: anything reading the request (auth, cookies, DB per user) must run after `await connection()` (already done in `getSessionUser`) and under a Suspense boundary. Every route segment with dynamic data gets its own `loading.tsx` so client navigation is instant. A dev-log "uncached data … or a navigation" error means a segment is missing one.
+19. **Appointment status** changes go through `checkTransition` (`features/appointments/status.ts`) and are optimistic: the client sends the status it saw (`from`), and the update only applies if it is still that status. CANCELLED is final (re-activating could double-book).
+20. **Cache Components**: anything reading the request (auth, cookies, DB per user) must run after `await connection()` (already done in `getSessionUser`) and under a Suspense boundary. Every route segment with dynamic data gets its own `loading.tsx` so client navigation is instant. A dev-log "uncached data … or a navigation" error means a segment is missing one.
 
 ## Agent skills
 
@@ -124,7 +125,7 @@ Project skills live in `.claude/skills/` (tracked in `skills-lock.json`, install
 - [x] Phase 0: Foundation (scaffold, Prisma, Auth.js, shadcn, CI)
 - [x] Phase 1: Doctor onboarding, clinic setup, services, availability, time off
 - [x] Phase 2: Slot engine + public booking `/c/[slug]` + confirmation email (MVP)
-- [ ] Phase 3: Doctor dashboard (calendar, appointment status, patients)
+- [x] Phase 3: Doctor dashboard (calendar, appointment status, patients)
 - [ ] Phase 4: Stripe subscriptions, trial, plan limits, gating
 - [ ] Phase 5: Patient portal (cancel/reschedule), reminders (cron), optional SMS
 - [ ] Phase 6: Multi-doctor clinics, staff invites, permissions

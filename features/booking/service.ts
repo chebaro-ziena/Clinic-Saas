@@ -1,5 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { ACTIVE_STATUSES } from "@/features/appointments/status";
+import { db } from "@/lib/db/client";
 import { isOverlapViolation, SlotUnavailableError } from "@/lib/db/errors";
 import { runIdempotent } from "@/lib/db/idempotency";
 import {
@@ -51,8 +53,6 @@ export class BookingNotAllowedError extends Error {
     this.name = "BookingNotAllowedError";
   }
 }
-
-const ACTIVE_STATUSES = ["PENDING", "CONFIRMED"] as const;
 
 /**
  * Public booking page data. The slug lookup crosses tenants (system scope);
@@ -194,17 +194,18 @@ export type BookingResult = { appointmentId: string };
  * Books a slot exactly once per idempotency key. The slot is re-checked
  * against availability inside the transaction, and the
  * `Appointment_no_overlap` constraint is the final guard against races.
- * `onCreated` runs only when this call created the appointment (not on replay).
+ * `created` is true only when this call created the appointment (not on replay).
+ * Pass `actorUserId` when a staff member books, so the audit log records them.
  */
 export const bookAppointment = async (
   clinic: Pick<PublicClinic, "id" | "timezone" | "doctor">,
   input: BookingInput,
-  now = new Date(),
+  { now = new Date(), actorUserId }: { now?: Date; actorUserId?: string } = {},
 ): Promise<BookingResult & { created: boolean }> => {
   const clinicId = clinic.id;
   let created = false;
   try {
-    const result = await withTenant({ clinicId }, (tx) =>
+    const result = await withTenant({ clinicId, userId: actorUserId }, (tx) =>
       runIdempotent<BookingResult>({
         tx,
         clinicId,
@@ -284,6 +285,7 @@ export const getBookingDetails = (clinicId: ClinicId, appointmentId: string) =>
         startsAt: true,
         endsAt: true,
         status: true,
+        notes: true,
         serviceId: true,
         doctorId: true,
         patientId: true,
@@ -301,7 +303,25 @@ export const getBookingDetails = (clinicId: ClinicId, appointmentId: string) =>
     });
     const patient = await tx.patient.findFirstOrThrow({
       where: { id: patientId, clinicId },
-      select: { name: true, email: true },
+      select: { name: true, email: true, phone: true },
     });
     return { ...rest, service, doctor, patient };
   });
+
+/** Emails of the clinic's owners, for "new booking" notifications. */
+export const getClinicNotificationEmails = async (
+  clinicId: ClinicId,
+): Promise<string[]> => {
+  const owners = await withTenant({ clinicId }, (tx) =>
+    tx.membership.findMany({
+      where: { clinicId, role: "OWNER", ...notDeleted },
+      select: { userId: true },
+    }),
+  );
+  // User is an Auth.js table (not tenant-scoped).
+  const users = await db.user.findMany({
+    where: { id: { in: owners.map((owner) => owner.userId) } },
+    select: { email: true },
+  });
+  return users.flatMap((user) => (user.email ? [user.email] : []));
+};

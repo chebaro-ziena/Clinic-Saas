@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { TextSkeleton } from "@/components/feedback/text-skeleton";
 import { DashboardNav } from "@/components/layout/dashboard-nav";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 
@@ -15,7 +17,10 @@ export default function DashboardShellLayout({
           <SignOutButton />
         </div>
         <div className="mx-auto w-full max-w-5xl px-4 pb-2">
-          <DashboardNav />
+          {/* usePathname() reads the URL, so dynamic routes need a boundary. */}
+          <Suspense fallback={<TextSkeleton className="my-1.5 h-6 w-96" />}>
+            <DashboardNav />
+          </Suspense>
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">

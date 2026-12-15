@@ -11,7 +11,7 @@ import {
   formatLocalDateLabel,
   formatTimeInZone,
 } from "@/lib/scheduling/timezone";
-import { bookAppointmentAction } from "../actions";
+import type { ActionState } from "@/lib/actions/action-state";
 import { BOOKING_WINDOW_DAYS, localDateSchema } from "../schemas";
 import {
   bookingWindow,
@@ -22,14 +22,21 @@ import { BookingForm } from "./booking-form";
 
 type Selection = { service?: string; date?: string; time?: string };
 
-type BookingFlowProps = { clinic: PublicClinic; selection: Selection };
+type BookingFlowProps = {
+  clinic: PublicClinic;
+  selection: Selection;
+  /** Page the step links point to, e.g. `/c/<slug>`. */
+  basePath: string;
+  action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
+  detailsTitle?: string;
+};
 
-const hrefFor = (slug: string, params: Selection) => {
+const hrefFor = (basePath: string, params: Selection) => {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value) query.set(key, value);
   }
-  return `/c/${slug}?${query.toString()}`;
+  return `${basePath}?${query.toString()}`;
 };
 
 const Step = ({
@@ -65,7 +72,13 @@ const Step = ({
  * Server-rendered booking steps driven by the URL (?service, ?date, ?time),
  * so every step is linkable and works without client JavaScript.
  */
-export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
+export const BookingFlow = async ({
+  clinic,
+  selection,
+  basePath,
+  action,
+  detailsTitle = "Your details",
+}: BookingFlowProps) => {
   const service = clinic.services.find((item) => item.id === selection.service);
   const range = bookingWindow(clinic.timezone);
   const parsedDate = localDateSchema.safeParse(selection.date);
@@ -110,7 +123,7 @@ export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
             return (
               <li key={item.id}>
                 <Link
-                  href={hrefFor(clinic.slug, { service: item.id, date })}
+                  href={hrefFor(basePath, { service: item.id, date })}
                   aria-current={selected ? "true" : undefined}
                   scroll={false}
                   className={cn(
@@ -146,7 +159,7 @@ export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
               {days.map((day) => (
                 <li key={day}>
                   <Link
-                    href={hrefFor(clinic.slug, {
+                    href={hrefFor(basePath, {
                       service: service.id,
                       date: day,
                     })}
@@ -179,7 +192,7 @@ export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
                 return (
                   <li key={time}>
                     <Link
-                      href={hrefFor(clinic.slug, {
+                      href={hrefFor(basePath, {
                         service: service.id,
                         date,
                         time,
@@ -203,7 +216,7 @@ export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
       )}
 
       {service && selectedSlot && (
-        <Step number={3} title="Your details">
+        <Step number={3} title={detailsTitle}>
           <p className="mb-4 text-sm">
             <span className="font-medium">{service.name}</span> with{" "}
             {clinic.doctor.name},{" "}
@@ -211,7 +224,7 @@ export const BookingFlow = async ({ clinic, selection }: BookingFlowProps) => {
           </p>
           <BookingForm
             key={selectedSlot.toISOString()}
-            action={bookAppointmentAction.bind(null, clinic.slug)}
+            action={action}
             serviceId={service.id}
             startsAt={selectedSlot.toISOString()}
             idempotencyKey={randomUUID()}
