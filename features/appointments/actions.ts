@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/action-state";
 import { bookingSchema } from "@/features/booking/schemas";
 import { getPublicClinic } from "@/features/booking/service";
+import { sendCancellationEmails } from "@/features/booking/email";
 import { submitBooking } from "@/features/booking/submit";
 import { requirePermission } from "@/lib/auth/guards";
 import { AppointmentStatus } from "@/lib/generated/prisma/enums";
@@ -38,6 +39,11 @@ export const setAppointmentStatusAction = async (
     to: parsed.data.to,
   });
   revalidatePath("/dashboard", "layout");
+  if (result.ok && parsed.data.to === "CANCELLED") {
+    await sendCancellationEmails(member.clinicId, parsed.data.appointmentId, {
+      cancelledBy: "clinic",
+    });
+  }
   if (result.ok) {
     return successState(
       `Marked as ${STATUS_LABELS[parsed.data.to].toLowerCase()}.`,

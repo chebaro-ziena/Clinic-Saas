@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   Card,
@@ -22,6 +23,13 @@ export default async function OnboardingPage() {
           <CardDescription>
             Takes a minute. You can change everything later in Settings.
           </CardDescription>
+          <p className="text-muted-foreground text-sm">
+            Here to manage an appointment you booked?{" "}
+            <Link href="/portal" className="underline">
+              Go to My appointments
+            </Link>
+            .
+          </p>
         </CardHeader>
         <CardContent>
           <OnboardingForm
