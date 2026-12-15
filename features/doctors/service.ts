@@ -1,5 +1,10 @@
 import "server-only";
 import { ACTIVE_STATUSES } from "@/features/appointments/status";
+import {
+  countDoctors,
+  lockClinicForLimits,
+  type PlanLimits,
+} from "@/lib/billing/limits";
 import { db } from "@/lib/db/client";
 import { notDeleted, withTenant, type ClinicId } from "@/lib/db/tenant";
 import type { DoctorInput } from "./schemas";
@@ -81,16 +86,26 @@ export const listDoctorsWithStats = async (
  * A new profile has no working hours, so it is not bookable until someone sets
  * them on the Availability page.
  */
+export type CreateDoctorResult =
+  { ok: true; id: string } | { ok: false; reason: "doctor_limit" };
+
+/** Also enforces the plan's doctor limit (`limits` from the clinic's billing). */
 export const createDoctor = (
   { clinicId, userId }: TenantActor,
   input: DoctorInput,
+  limits: Pick<PlanLimits, "maxDoctors">,
 ) =>
-  withTenant({ clinicId, userId }, (tx) =>
-    tx.doctor.create({
+  withTenant({ clinicId, userId }, async (tx): Promise<CreateDoctorResult> => {
+    await lockClinicForLimits(tx, clinicId);
+    if ((await countDoctors(tx, clinicId)) >= limits.maxDoctors) {
+      return { ok: false, reason: "doctor_limit" };
+    }
+    const doctor = await tx.doctor.create({
       data: { clinicId, ...input },
       select: { id: true },
-    }),
-  );
+    });
+    return { ok: true, id: doctor.id };
+  });
 
 export const updateDoctor = async (
   { clinicId, userId }: TenantActor,

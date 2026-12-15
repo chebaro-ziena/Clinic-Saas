@@ -1,5 +1,12 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import {
+  countDoctors,
+  countMembers,
+  countOpenInvites,
+  lockClinicForLimits,
+  type PlanLimits,
+} from "@/lib/billing/limits";
 import { db } from "@/lib/db/client";
 import {
   notDeleted,
@@ -96,15 +103,21 @@ export const listOpenInvitations = (clinicId: ClinicId) =>
 
 export type CreateInvitationResult =
   | { ok: true; token: string; invitationId: string; expiresAt: Date }
-  | { ok: false; reason: "already_member" };
+  | { ok: false; reason: "already_member" | "seat_limit" | "doctor_limit" };
+
+type Limits = Pick<PlanLimits, "maxDoctors" | "maxMembers">;
 
 /**
  * Creates an invite, or refreshes the open one for the same email (new token
  * and expiry, so old links stop working). Refuses people already on the team.
+ * Plan limits: members plus pending invites must fit `maxMembers`, and doctor
+ * invites plus doctor profiles must fit `maxDoctors` (seats are reserved at
+ * invite time, so accepting never fails on limits).
  */
 export const createInvitation = async (
   { clinicId, userId }: TenantActor,
   { email, role }: InviteInput,
+  limits: Limits,
   now = new Date(),
 ): Promise<CreateInvitationResult> => {
   const existingUser = await db.user.findFirst({
@@ -116,6 +129,7 @@ export const createInvitation = async (
   const expiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * DAY_MS);
 
   return withTenant({ clinicId, userId }, async (tx) => {
+    await lockClinicForLimits(tx, clinicId);
     if (existingUser) {
       const member = await tx.membership.findFirst({
         where: { clinicId, userId: existingUser.id, ...notDeleted },
@@ -127,6 +141,19 @@ export const createInvitation = async (
       where: { clinicId, email, ...openInvite },
       select: { id: true },
     });
+    const pending = { exceptId: open?.id, now };
+    const seats =
+      (await countMembers(tx, clinicId)) +
+      (await countOpenInvites(tx, clinicId, pending));
+    if (seats >= limits.maxMembers) return { ok: false, reason: "seat_limit" };
+    if (role === "DOCTOR") {
+      const doctors =
+        (await countDoctors(tx, clinicId)) +
+        (await countOpenInvites(tx, clinicId, { ...pending, role: "DOCTOR" }));
+      if (doctors >= limits.maxDoctors) {
+        return { ok: false, reason: "doctor_limit" };
+      }
+    }
     const data = { role, tokenHash, expiresAt, invitedById: userId };
     const invitation = open
       ? await tx.invitation.update({
@@ -146,6 +173,7 @@ export const createInvitation = async (
 export const refreshInvitation = async (
   actor: TenantActor,
   invitationId: string,
+  limits: Limits,
   now = new Date(),
 ) => {
   const invitation = await withTenant({ clinicId: actor.clinicId }, (tx) =>
@@ -157,7 +185,7 @@ export const refreshInvitation = async (
   if (!invitation) return null;
   const { email, role } = invitation;
   if (role === "OWNER") return null;
-  const result = await createInvitation(actor, { email, role }, now);
+  const result = await createInvitation(actor, { email, role }, limits, now);
   return result.ok ? { ...result, email, role } : null;
 };
 
@@ -339,7 +367,8 @@ export const acceptInvitation = (
 // ---------- Roles and removal ----------
 
 export type MemberChangeResult =
-  { ok: true } | { ok: false; reason: "not_found" | "last_owner" };
+  | { ok: true }
+  | { ok: false; reason: "not_found" | "last_owner" | "doctor_limit" };
 
 /**
  * Counts the other owners while holding row locks on all owner memberships,
@@ -367,14 +396,17 @@ const countOtherOwners = async (
 
 /**
  * Changes a member's role. A clinic always keeps at least one owner. Becoming a
- * DOCTOR creates their doctor profile (without hours) if they have none.
+ * DOCTOR creates their doctor profile (without hours) if they have none, within
+ * the plan's doctor limit.
  */
 export const changeMemberRole = (
   { clinicId, userId }: TenantActor,
   membershipId: string,
   role: MembershipRole,
+  limits: Pick<PlanLimits, "maxDoctors">,
 ): Promise<MemberChangeResult> =>
   withTenant({ clinicId, userId }, async (tx) => {
+    await lockClinicForLimits(tx, clinicId);
     const membership = await tx.membership.findFirst({
       where: { id: membershipId, clinicId, ...notDeleted },
       select: { id: true, role: true, userId: true },
@@ -386,6 +418,18 @@ export const changeMemberRole = (
       (await countOtherOwners(tx, clinicId, membershipId)) === 0
     ) {
       return { ok: false, reason: "last_owner" };
+    }
+    if (role === "DOCTOR") {
+      const hasProfile = await tx.doctor.findFirst({
+        where: { clinicId, userId: membership.userId, ...notDeleted },
+        select: { id: true },
+      });
+      if (
+        !hasProfile &&
+        (await countDoctors(tx, clinicId)) >= limits.maxDoctors
+      ) {
+        return { ok: false, reason: "doctor_limit" };
+      }
     }
     await tx.membership.update({
       where: { id: membershipId },

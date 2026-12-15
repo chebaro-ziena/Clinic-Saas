@@ -1,0 +1,71 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
+import { SubmitButton } from "@/components/forms/submit-button";
+import { useActionToast } from "@/hooks/use-action-toast";
+import { idleState } from "@/lib/actions/action-state";
+import type { PlanId } from "@/lib/billing/plans";
+import { openBillingPortalAction, startCheckoutAction } from "../actions";
+
+type CheckoutButtonProps = { plan: PlanId; label: string; primary?: boolean };
+
+/** Starts Stripe Checkout. One idempotency key per page visit (rule 5). */
+export const CheckoutButton = ({
+  plan,
+  label,
+  primary,
+}: CheckoutButtonProps) => {
+  const [state, formAction] = useActionState(startCheckoutAction, idleState);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  useActionToast(state);
+  return (
+    <form action={formAction}>
+      <input type="hidden" name="plan" value={plan} />
+      <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      <SubmitButton
+        className="w-full"
+        variant={primary ? "default" : "outline"}
+        pendingLabel="Opening Stripe…"
+      >
+        {label}
+      </SubmitButton>
+    </form>
+  );
+};
+
+export const PortalButton = () => {
+  const [state, formAction] = useActionState(
+    () => openBillingPortalAction(),
+    idleState,
+  );
+  useActionToast(state);
+  return (
+    <form action={formAction}>
+      <SubmitButton variant="outline" pendingLabel="Opening Stripe…">
+        Manage billing
+      </SubmitButton>
+    </form>
+  );
+};
+
+const REFRESH_MS = 3000;
+const MAX_REFRESHES = 10;
+
+/**
+ * After Checkout, the subscription only becomes active when Stripe's webhook
+ * arrives (rule 5). Re-renders the page a few times so it shows up on its own.
+ */
+export const AwaitSubscription = () => {
+  const router = useRouter();
+  useEffect(() => {
+    let count = 0;
+    const timer = setInterval(() => {
+      count += 1;
+      router.refresh();
+      if (count >= MAX_REFRESHES) clearInterval(timer);
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [router]);
+  return null;
+};

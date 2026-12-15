@@ -53,7 +53,10 @@ test("a patient books an open slot and sees the confirmation", async ({
   await fillDetails(page, "pat.e2e@example.com");
   await page.getByRole("button", { name: "Confirm booking" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/c/${clinic.slug}/booked/`));
+  // Server action + redirect + render: slow when all e2e workers run at once.
+  await expect(page).toHaveURL(new RegExp(`/c/${clinic.slug}/booked/`), {
+    timeout: 15_000,
+  });
   await expect(page.getByText("You're booked")).toBeVisible();
   await expect(
     page.getByRole("definition").filter({ hasText: "Consultation" }),

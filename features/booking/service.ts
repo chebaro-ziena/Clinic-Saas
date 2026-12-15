@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { ACTIVE_STATUSES } from "@/features/appointments/status";
+import { accessFromBilling, loadClinicBilling } from "@/lib/billing/service";
 import { db } from "@/lib/db/client";
 import { isOverlapViolation, SlotUnavailableError } from "@/lib/db/errors";
 import { runIdempotent } from "@/lib/db/idempotency";
@@ -43,6 +44,8 @@ export type PublicClinic = {
   timezone: string;
   address: string | null;
   phone: string | null;
+  /** False when the clinic has no active subscription or trial (rule 6). */
+  acceptingBookings: boolean;
   /** Bookable doctors (not removed), by name. */
   doctors: PublicDoctor[];
   services: {
@@ -53,6 +56,9 @@ export type PublicClinic = {
     priceCents: number;
   }[];
 };
+
+export const NOT_ACCEPTING_BOOKINGS =
+  "This clinic isn't taking online bookings right now.";
 
 export class BookingNotAllowedError extends Error {
   constructor(message: string) {
@@ -78,6 +84,7 @@ export const getPublicClinic = async (
   const clinicId = toClinicId(found.id);
 
   return withTenant({ clinicId }, async (tx) => {
+    const { active } = accessFromBilling(await loadClinicBilling(tx, clinicId));
     const clinic = await tx.clinic.findFirstOrThrow({
       where: { id: clinicId },
       select: {
@@ -104,7 +111,13 @@ export const getPublicClinic = async (
         priceCents: true,
       },
     });
-    return { id: clinicId, ...clinic, doctors, services };
+    return {
+      id: clinicId,
+      ...clinic,
+      acceptingBookings: active,
+      doctors,
+      services,
+    };
   });
 };
 
@@ -210,73 +223,81 @@ export const bookAppointment = async (
   const clinicId = clinic.id;
   let created = false;
   try {
-    const result = await withTenant({ clinicId, userId: actorUserId }, (tx) =>
-      runIdempotent<BookingResult>({
-        tx,
-        clinicId,
-        key: input.idempotencyKey,
-        scope: "booking.create",
-        request: { ...input, startsAt: input.startsAt.toISOString() },
-        work: async () => {
-          const service = await tx.service.findFirst({
-            where: {
-              id: input.serviceId,
-              clinicId,
-              active: true,
-              ...notDeleted,
-            },
-            select: { id: true, durationMinutes: true },
-          });
-          if (!service) {
-            throw new BookingNotAllowedError(
-              "This service is no longer available.",
+    const result = await withTenant(
+      { clinicId, userId: actorUserId },
+      async (tx) => {
+        // Re-checked here, not only on the page: a lapsed clinic takes no bookings.
+        const billing = await loadClinicBilling(tx, clinicId);
+        if (!accessFromBilling(billing, now).active) {
+          throw new BookingNotAllowedError(NOT_ACCEPTING_BOOKINGS);
+        }
+        return runIdempotent<BookingResult>({
+          tx,
+          clinicId,
+          key: input.idempotencyKey,
+          scope: "booking.create",
+          request: { ...input, startsAt: input.startsAt.toISOString() },
+          work: async () => {
+            const service = await tx.service.findFirst({
+              where: {
+                id: input.serviceId,
+                clinicId,
+                active: true,
+                ...notDeleted,
+              },
+              select: { id: true, durationMinutes: true },
+            });
+            if (!service) {
+              throw new BookingNotAllowedError(
+                "This service is no longer available.",
+              );
+            }
+            const doctor = await tx.doctor.findFirst({
+              where: { id: input.doctorId, clinicId, ...notDeleted },
+              select: { id: true },
+            });
+            if (!doctor) {
+              throw new BookingNotAllowedError(
+                "This doctor is no longer taking bookings.",
+              );
+            }
+            const date = utcToZonedLocal(input.startsAt, clinic.timezone).slice(
+              0,
+              10,
             );
-          }
-          const doctor = await tx.doctor.findFirst({
-            where: { id: input.doctorId, clinicId, ...notDeleted },
-            select: { id: true },
-          });
-          if (!doctor) {
-            throw new BookingNotAllowedError(
-              "This doctor is no longer taking bookings.",
-            );
-          }
-          const date = utcToZonedLocal(input.startsAt, clinic.timezone).slice(
-            0,
-            10,
-          );
-          const slots = await loadSlots(tx, {
-            clinicId,
-            timeZone: clinic.timezone,
-            doctorId: doctor.id,
-            durationMinutes: service.durationMinutes,
-            date,
-            now,
-          });
-          const startMs = input.startsAt.getTime();
-          if (!slots.some((slot) => slot.getTime() === startMs)) {
-            throw new SlotUnavailableError();
-          }
-
-          const patientId = await findOrCreatePatient(tx, clinicId, input);
-          const appointment = await tx.appointment.create({
-            data: {
+            const slots = await loadSlots(tx, {
               clinicId,
+              timeZone: clinic.timezone,
               doctorId: doctor.id,
-              serviceId: service.id,
-              patientId,
-              startsAt: input.startsAt,
-              endsAt: new Date(startMs + service.durationMinutes * 60_000),
-              status: "CONFIRMED",
-              notes: input.notes,
-              idempotencyKey: input.idempotencyKey,
-            },
-            select: { id: true },
-          });
-          created = true;
-          return { appointmentId: appointment.id };
-        },
-      }),
+              durationMinutes: service.durationMinutes,
+              date,
+              now,
+            });
+            const startMs = input.startsAt.getTime();
+            if (!slots.some((slot) => slot.getTime() === startMs)) {
+              throw new SlotUnavailableError();
+            }
+
+            const patientId = await findOrCreatePatient(tx, clinicId, input);
+            const appointment = await tx.appointment.create({
+              data: {
+                clinicId,
+                doctorId: doctor.id,
+                serviceId: service.id,
+                patientId,
+                startsAt: input.startsAt,
+                endsAt: new Date(startMs + service.durationMinutes * 60_000),
+                status: "CONFIRMED",
+                notes: input.notes,
+                idempotencyKey: input.idempotencyKey,
+              },
+              select: { id: true },
+            });
+            created = true;
+            return { appointmentId: appointment.id };
+          },
+        });
+      },
     );
     return { ...result, created };
   } catch (error) {

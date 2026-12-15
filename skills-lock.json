@@ -90,6 +90,27 @@
       "skillPath": "skills/shadcn/SKILL.md",
       "source": "shadcn-ui/ui",
       "sourceType": "github"
+    },
+    "stripe-best-practices": {
+      "commit": "09da062f9a6061355dec34d973ff1112349f809c",
+      "computedHash": "45e3a105cdd7a36e1a158dd5d68a55a55112cdd6c2e2fefe3877feb11bfda1db",
+      "skillPath": "skills/stripe-best-practices/SKILL.md",
+      "source": "stripe/ai",
+      "sourceType": "github"
+    },
+    "stripe-docs": {
+      "commit": "09da062f9a6061355dec34d973ff1112349f809c",
+      "computedHash": "e4d4628efd7efb5558971920fcbf94176691fa279990a9a8b0833c12bf54bc0d",
+      "skillPath": "skills/stripe-docs/SKILL.md",
+      "source": "stripe/ai",
+      "sourceType": "github"
+    },
+    "stripe-implementation-planner": {
+      "commit": "09da062f9a6061355dec34d973ff1112349f809c",
+      "computedHash": "78a73742ae5e09540bfdeede9a86affc302008023f534e57ca8814ff445d6628",
+      "skillPath": "skills/stripe-implementation-planner/SKILL.md",
+      "source": "stripe/ai",
+      "sourceType": "github"
     }
   },
   "version": 2

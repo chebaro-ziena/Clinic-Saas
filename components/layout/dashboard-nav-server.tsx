@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { getBillingAccess } from "@/lib/billing/service";
 import { DashboardNav, type NavLink } from "@/components/layout/dashboard-nav";
 import { ClinicSwitcher } from "@/components/layout/clinic-switcher";
 import {
@@ -32,6 +34,11 @@ const LINKS: (NavLink & { permission?: Permission })[] = [
   { href: "/dashboard/availability", label: "Availability" },
   { href: "/dashboard/team", label: "Team", permission: "team.manage" },
   {
+    href: "/dashboard/billing",
+    label: "Billing",
+    permission: "billing.manage",
+  },
+  {
     href: "/dashboard/settings",
     label: "Settings",
     permission: "clinic.manage",
@@ -64,5 +71,36 @@ export const ClinicSwitcherServer = async () => {
         name: item.clinic.name,
       }))}
     />
+  );
+};
+
+const TRIAL_WARNING_DAYS = 3;
+
+/** Thin bar when the trial ends soon or a payment failed. */
+export const BillingBanner = async () => {
+  const user = await requireUser();
+  const member = await getActiveMembership(user.id);
+  if (!member) return null;
+  const access = await getBillingAccess(member.clinicId);
+  const message =
+    access.state === "past_due"
+      ? "Your last payment failed. Update your card to keep the clinic running."
+      : access.state === "trial" && access.daysLeft <= TRIAL_WARNING_DAYS
+        ? `Your free trial ends in ${access.daysLeft} day${access.daysLeft === 1 ? "" : "s"}.`
+        : null;
+  if (!message) return null;
+  return (
+    <div role="status" className="bg-muted border-b text-sm">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-6 py-2">
+        <span>{message}</span>
+        {can(member.role, "billing.manage") ? (
+          <Link href="/dashboard/billing" className="font-medium underline">
+            Go to billing
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">Ask the clinic owner.</span>
+        )}
+      </div>
+    </div>
   );
 };

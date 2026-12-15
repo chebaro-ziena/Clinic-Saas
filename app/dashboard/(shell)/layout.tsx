@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { TextSkeleton } from "@/components/feedback/text-skeleton";
 import {
+  BillingBanner,
   ClinicSwitcherServer,
   DashboardNavServer,
 } from "@/components/layout/dashboard-nav-server";
@@ -31,6 +32,9 @@ export default function DashboardShellLayout({
           </Suspense>
         </div>
       </header>
+      <Suspense fallback={null}>
+        <BillingBanner />
+      </Suspense>
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">
         {children}
       </main>

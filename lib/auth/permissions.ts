@@ -6,6 +6,7 @@ import type { MembershipRole } from "@/lib/generated/prisma/enums";
  */
 export type Permission =
   | "clinic.manage" // settings, slug, timezone
+  | "billing.manage" // plan, checkout, Stripe customer portal
   | "team.manage" // invites, roles, removing members
   | "doctors.manage" // add/edit/remove doctor profiles
   | "services.manage"
@@ -20,6 +21,7 @@ export type Permission =
 const ROLE_PERMISSIONS: Record<MembershipRole, readonly Permission[]> = {
   OWNER: [
     "clinic.manage",
+    "billing.manage",
     "team.manage",
     "doctors.manage",
     "services.manage",

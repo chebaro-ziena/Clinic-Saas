@@ -9,6 +9,8 @@ import {
   type ActionState,
 } from "@/lib/actions/action-state";
 import { requirePermission } from "@/lib/auth/guards";
+import { limitsOf } from "@/lib/billing/access";
+import { doctorLimitMessage } from "@/lib/billing/limits";
 import { doctorSchema } from "./schemas";
 import * as doctors from "./service";
 
@@ -25,7 +27,9 @@ export const createDoctorAction = async (
   const parsed = doctorSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);
 
-  await doctors.createDoctor(member, parsed.data);
+  const limits = limitsOf(member.billing);
+  const result = await doctors.createDoctor(member, parsed.data, limits);
+  if (!result.ok) return errorState(doctorLimitMessage(limits), { formData });
   revalidate();
   return successState(
     `${parsed.data.name} added. Set their working hours so patients can book.`,
