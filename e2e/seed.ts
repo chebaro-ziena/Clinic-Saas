@@ -11,6 +11,10 @@ export type SeededClinic = {
 };
 
 export type SeedOptions = {
+  /** Put the free trial in the past (clinic is gated until it subscribes). */
+  trialEnded?: boolean;
+  /** Link this Stripe customer id (Subscription row, INCOMPLETE). */
+  stripeCustomerId?: string;
   /** Past appointments to create, as patient names (yesterday 10:00, 10:30, ...). */
   pastAppointments?: string[];
 };
@@ -31,6 +35,8 @@ const yesterdayAt = (minute: number) => {
  */
 export const seedClinic = async ({
   pastAppointments = [],
+  trialEnded = false,
+  stripeCustomerId,
 }: SeedOptions = {}): Promise<SeededClinic> => {
   const client = new Client({ connectionString: e2eDatabase.owner });
   await client.connect();
@@ -56,10 +62,17 @@ export const seedClinic = async ({
       [sessionToken, userId],
     );
     await query(
-      `INSERT INTO "Clinic" ("id", "name", "slug", "timezone", "updatedAt")
-       VALUES ($1, 'E2E Clinic', $2, 'UTC', now())`,
-      [clinicId, slug],
+      `INSERT INTO "Clinic" ("id", "name", "slug", "timezone", "trialEndsAt", "updatedAt")
+       VALUES ($1, 'E2E Clinic', $2, 'UTC', now() + $3::interval, now())`,
+      [clinicId, slug, trialEnded ? "-1 day" : "14 days"],
     );
+    if (stripeCustomerId) {
+      await query(
+        `INSERT INTO "Subscription" ("id", "clinicId", "stripeCustomerId", "updatedAt")
+         VALUES ($1, $2, $3, now())`,
+        [id(), clinicId, stripeCustomerId],
+      );
+    }
     await query(
       `INSERT INTO "Membership" ("id", "userId", "clinicId", "role")
        VALUES ($1, $2, $3, 'OWNER')`,

@@ -25,7 +25,10 @@ import {
   type ClinicId,
 } from "@/lib/db/tenant";
 import { addLocalDays, localToday } from "@/lib/scheduling/slots";
+import { PLANS } from "@/lib/billing/plans";
 import { unique } from "./helpers";
+
+const PRO = PLANS.pro;
 
 type Setup = {
   clinicId: ClinicId;
@@ -111,8 +114,12 @@ beforeEach(async () => {
 describe("invitations", () => {
   it("creates one open invite per email; re-inviting replaces the link", async () => {
     const email = `${unique("inv")}@x.io`;
-    const first = await createInvitation(owner, { email, role: "STAFF" });
-    const second = await createInvitation(owner, { email, role: "DOCTOR" });
+    const first = await createInvitation(owner, { email, role: "STAFF" }, PRO);
+    const second = await createInvitation(
+      owner,
+      { email, role: "DOCTOR" },
+      PRO,
+    );
     if (!first.ok || !second.ok) throw new Error("invite failed");
     expect(second.invitationId).toBe(first.invitationId);
 
@@ -128,10 +135,14 @@ describe("invitations", () => {
       await db.user.findUniqueOrThrow({ where: { id: setup.ownerId } })
     ).email;
     if (!ownerEmail) throw new Error("owner has no email");
-    const result = await createInvitation(owner, {
-      email: ownerEmail,
-      role: "STAFF",
-    });
+    const result = await createInvitation(
+      owner,
+      {
+        email: ownerEmail,
+        role: "STAFF",
+      },
+      PRO,
+    );
     expect(result).toEqual({ ok: false, reason: "already_member" });
   });
 
@@ -160,10 +171,14 @@ describe("invitations", () => {
   });
 
   it("other clinics can't see invitations (RLS)", async () => {
-    await createInvitation(owner, {
-      email: `${unique("rls")}@x.io`,
-      role: "STAFF",
-    });
+    await createInvitation(
+      owner,
+      {
+        email: `${unique("rls")}@x.io`,
+        role: "STAFF",
+      },
+      PRO,
+    );
     const other = await setupClinic();
     const seen = await withTenant({ clinicId: other.clinicId }, (tx) =>
       tx.invitation.findMany({ where: { clinicId: setup.clinicId } }),
@@ -174,7 +189,7 @@ describe("invitations", () => {
   it("revoked and expired invites can't be accepted", async () => {
     const email = `${unique("dead")}@x.io`;
     const user = await newUser(email);
-    const invite = await createInvitation(owner, { email, role: "STAFF" });
+    const invite = await createInvitation(owner, { email, role: "STAFF" }, PRO);
     if (!invite.ok) throw new Error("invite failed");
 
     const later = new Date(Date.now() + 8 * 24 * 60 * 60_000);
@@ -193,10 +208,14 @@ describe("invitations", () => {
   });
 
   it("only the invited email can accept", async () => {
-    const invite = await createInvitation(owner, {
-      email: `${unique("right")}@x.io`,
-      role: "STAFF",
-    });
+    const invite = await createInvitation(
+      owner,
+      {
+        email: `${unique("right")}@x.io`,
+        role: "STAFF",
+      },
+      PRO,
+    );
     if (!invite.ok) throw new Error("invite failed");
     const wrongEmail = `${unique("wrong")}@x.io`;
     const wrong = await newUser(wrongEmail);
@@ -211,7 +230,11 @@ describe("invitations", () => {
   it("accepting as a doctor joins the clinic once and creates a profile", async () => {
     const email = `${unique("doc")}@x.io`;
     const user = await newUser(email);
-    const invite = await createInvitation(owner, { email, role: "DOCTOR" });
+    const invite = await createInvitation(
+      owner,
+      { email, role: "DOCTOR" },
+      PRO,
+    );
     if (!invite.ok) throw new Error("invite failed");
     const me = { id: user.id, email: email.toUpperCase(), name: "Dr New" };
 
@@ -245,7 +268,7 @@ describe("members", () => {
 
   it("keeps at least one owner", async () => {
     expect(
-      await changeMemberRole(owner, setup.ownerMembershipId, "STAFF"),
+      await changeMemberRole(owner, setup.ownerMembershipId, "STAFF", PRO),
     ).toEqual({ ok: false, reason: "last_owner" });
     expect(await removeMember(owner, setup.ownerMembershipId)).toEqual({
       ok: false,
@@ -256,8 +279,8 @@ describe("members", () => {
   it("two owners demoting each other at once leaves one owner", async () => {
     const second = await addMember("OWNER");
     const results = await Promise.allSettled([
-      changeMemberRole(owner, setup.ownerMembershipId, "STAFF"),
-      changeMemberRole(owner, second.membershipId, "STAFF"),
+      changeMemberRole(owner, setup.ownerMembershipId, "STAFF", PRO),
+      changeMemberRole(owner, second.membershipId, "STAFF", PRO),
     ]);
     const succeeded = results.filter(
       (result) => result.status === "fulfilled" && result.value.ok,
@@ -271,9 +294,9 @@ describe("members", () => {
 
   it("making someone a doctor creates their profile", async () => {
     const staff = await addMember("STAFF");
-    expect(await changeMemberRole(owner, staff.membershipId, "DOCTOR")).toEqual(
-      { ok: true },
-    );
+    expect(
+      await changeMemberRole(owner, staff.membershipId, "DOCTOR", PRO),
+    ).toEqual({ ok: true });
     const member = (await listTeam(setup.clinicId)).find(
       (item) => item.userId === staff.user.id,
     );
@@ -282,7 +305,7 @@ describe("members", () => {
 
   it("removing a member keeps their doctor profile but unlinks it", async () => {
     const staff = await addMember("STAFF");
-    await changeMemberRole(owner, staff.membershipId, "DOCTOR");
+    await changeMemberRole(owner, staff.membershipId, "DOCTOR", PRO);
     expect(await removeMember(owner, staff.membershipId)).toEqual({ ok: true });
 
     const team = await listTeam(setup.clinicId);
@@ -329,11 +352,12 @@ describe("doctors", () => {
     expect(busy).toEqual({ ok: false, reason: "has_upcoming", count: 1 });
     expect(await removeDoctor(owner, setup.doctorIds[1])).toEqual({ ok: true });
 
-    const extra = await createDoctor(owner, {
-      name: "Dr C",
-      specialty: null,
-      bio: null,
-    });
+    const extra = await createDoctor(
+      owner,
+      { name: "Dr C", specialty: null, bio: null },
+      PRO,
+    );
+    if (!extra.ok) throw new Error("doctor limit hit");
     expect(await removeDoctor(owner, extra.id)).toEqual({ ok: true });
     const refreshed = await getPublicClinic(setup.slug);
     expect(refreshed?.doctors.map((doctor) => doctor.id)).toEqual([
