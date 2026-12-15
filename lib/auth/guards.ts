@@ -5,6 +5,8 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
 import { can, type Actor, type Permission } from "@/lib/auth/permissions";
+import type { BillingAccess } from "@/lib/billing/access";
+import { getBillingAccess } from "@/lib/billing/service";
 import {
   notDeleted,
   toClinicId,
@@ -26,12 +28,25 @@ export type ClinicSummary = {
   timezone: string;
 };
 
-export type ClinicMember = Actor & {
+export type ActiveMembership = Actor & {
   userId: string;
   clinicId: ClinicId;
   role: MembershipRole;
   clinic: ClinicSummary;
 };
+
+/** A member that passed the guards, with the clinic's billing access. */
+export type ClinicMember = ActiveMembership & { billing: BillingAccess };
+
+export type GuardOptions = {
+  /**
+   * Let members of a clinic without an active subscription or trial through.
+   * Only for the billing page and its actions; everything else is gated.
+   */
+  allowInactive?: boolean;
+};
+
+export const BILLING_PATH = "/dashboard/billing";
 
 /** Cookie holding the clinic the user last switched to (see `switchClinicAction`). */
 export const ACTIVE_CLINIC_COOKIE = "active_clinic";
@@ -81,7 +96,7 @@ export const listMemberships = cache(async (userId: string) =>
  * against the user's real memberships, so it can't grant access.
  */
 export const getActiveMembership = cache(
-  async (userId: string): Promise<ClinicMember | null> => {
+  async (userId: string): Promise<ActiveMembership | null> => {
     const memberships = await listMemberships(userId);
     const preferred = (await cookies()).get(ACTIVE_CLINIC_COOKIE)?.value;
     const membership =
@@ -108,25 +123,27 @@ export const getActiveMembership = cache(
 
 /**
  * Requires a signed-in user with an active clinic membership.
- * Sends users without a clinic to onboarding, and users without one of
- * `allowedRoles` back to the dashboard.
+ * Sends users without a clinic to onboarding. When the clinic has no active
+ * subscription or trial, sends everyone to the billing page (rule 6), unless
+ * `allowInactive` is set.
  */
-export const requireClinicMember = async (
-  allowedRoles?: readonly MembershipRole[],
-): Promise<ClinicMember> => {
+export const requireClinicMember = async ({
+  allowInactive = false,
+}: GuardOptions = {}): Promise<ClinicMember> => {
   const user = await requireUser();
   const member = await getActiveMembership(user.id);
   if (!member) redirect("/dashboard/onboarding");
-  if (allowedRoles && !allowedRoles.includes(member.role))
-    redirect("/dashboard");
-  return member;
+  const billing = await getBillingAccess(member.clinicId);
+  if (!billing.active && !allowInactive) redirect(BILLING_PATH);
+  return { ...member, billing };
 };
 
 /** Like `requireClinicMember`, but checks a permission from `lib/auth/permissions.ts`. */
 export const requirePermission = async (
   permission: Permission,
+  options?: GuardOptions,
 ): Promise<ClinicMember> => {
-  const member = await requireClinicMember();
+  const member = await requireClinicMember(options);
   if (!can(member.role, permission)) redirect("/dashboard");
   return member;
 };

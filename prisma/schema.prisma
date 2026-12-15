@@ -112,17 +112,19 @@ model VerificationToken {
 /// `details` holds flexible extra info (social links, languages, parking, ...),
 /// validated by `clinicDetailsSchema` in lib/validation/clinic.ts.
 model Clinic {
-  id        String    @id @default(cuid())
-  name      String
-  slug      String    @unique
-  timezone  String    @default("UTC")
-  address   String?
-  phone     String?
-  logoUrl   String?
-  details   Json      @default("{}") @db.JsonB
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  timezone    String    @default("UTC")
+  address     String?
+  phone       String?
+  logoUrl     String?
+  details     Json      @default("{}") @db.JsonB
+  /// End of the free trial (no card needed). Set at creation; see lib/billing/access.ts.
+  trialEndsAt DateTime  @default(dbgenerated("(now() + '14 days'::interval)"))
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
   memberships       Membership[]
   doctors           Doctor[]
@@ -279,6 +281,8 @@ model Subscription {
   status               SubscriptionStatus @default(INCOMPLETE)
   currentPeriodEnd     DateTime?
   cancelAtPeriodEnd    Boolean            @default(false)
+  /// `created` of the last applied Stripe event; older events are ignored (out-of-order delivery).
+  lastEventAt          DateTime?
   updatedAt            DateTime           @updatedAt
 
   clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
