@@ -7,8 +7,10 @@ import {
   WeekGrid,
 } from "@/features/appointments/components/calendar";
 import { listAppointments } from "@/features/appointments/service";
+import { listDoctors } from "@/features/doctors/service";
 import { calendarHref, resolveCalendar } from "@/features/appointments/view";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
+import { can } from "@/lib/auth/permissions";
 import { formatLocalDateLabel } from "@/lib/scheduling/timezone";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +20,7 @@ const single = (value: string | string[] | undefined) =>
 export default async function AppointmentsPage({
   searchParams,
 }: PageProps<"/dashboard/appointments">) {
-  const member = await requireClinicMember();
+  const member = await requirePermission("appointments.view");
   const query = await searchParams;
   const timeZone = member.clinic.timezone;
   const now = new Date();
@@ -27,7 +29,16 @@ export default async function AppointmentsPage({
     timeZone,
     now,
   );
-  const appointments = await listAppointments(member.clinicId, calendar.range);
+  const doctors = await listDoctors(member.clinicId);
+  const doctorFilter = doctors.find(
+    (doctor) => doctor.id === single(query.doctor),
+  );
+  const doctorId = doctorFilter?.id;
+  const showDoctor = doctors.length > 1;
+  const appointments = await listAppointments(member.clinicId, {
+    ...calendar.range,
+    doctorId,
+  });
   const first = calendar.dates[0] ?? calendar.date;
   const last = calendar.dates[calendar.dates.length - 1] ?? calendar.date;
   const title =
@@ -41,9 +52,14 @@ export default async function AppointmentsPage({
         title="Appointments"
         description={`Times in ${timeZone}.`}
         actions={
-          <Link href="/dashboard/appointments/new" className={buttonVariants()}>
-            <PlusIcon /> New appointment
-          </Link>
+          can(member.role, "appointments.book") && (
+            <Link
+              href="/dashboard/appointments/new"
+              className={buttonVariants()}
+            >
+              <PlusIcon /> New appointment
+            </Link>
+          )
         }
       />
       {single(query.booked) && (
@@ -57,20 +73,20 @@ export default async function AppointmentsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <Link
-            href={calendarHref(calendar.view, calendar.previous)}
+            href={calendarHref(calendar.view, calendar.previous, doctorId)}
             aria-label={`Previous ${calendar.view}`}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
             <ChevronLeftIcon />
           </Link>
           <Link
-            href={calendarHref(calendar.view, calendar.today)}
+            href={calendarHref(calendar.view, calendar.today, doctorId)}
             className={buttonVariants({ variant: "outline" })}
           >
             Today
           </Link>
           <Link
-            href={calendarHref(calendar.view, calendar.next)}
+            href={calendarHref(calendar.view, calendar.next, doctorId)}
             aria-label={`Next ${calendar.view}`}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
@@ -85,7 +101,7 @@ export default async function AppointmentsPage({
           {(["day", "week"] as const).map((view) => (
             <Link
               key={view}
-              href={calendarHref(view, calendar.date)}
+              href={calendarHref(view, calendar.date, doctorId)}
               aria-current={view === calendar.view ? "page" : undefined}
               className={cn(
                 "text-muted-foreground rounded px-3 py-1 text-sm capitalize",
@@ -97,14 +113,47 @@ export default async function AppointmentsPage({
           ))}
         </nav>
       </div>
+      {showDoctor && (
+        <nav aria-label="Doctors" className="flex flex-wrap gap-1">
+          {[{ id: undefined, name: "All doctors" }, ...doctors].map(
+            (doctor) => {
+              const active = doctor.id === doctorId;
+              return (
+                <Link
+                  key={doctor.id ?? "all"}
+                  href={calendarHref(calendar.view, calendar.date, doctor.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={buttonVariants({
+                    variant: active ? "secondary" : "ghost",
+                    size: "sm",
+                  })}
+                >
+                  {doctor.id === member.doctorId
+                    ? `${doctor.name} (you)`
+                    : doctor.name}
+                </Link>
+              );
+            },
+          )}
+        </nav>
+      )}
       {calendar.view === "day" ? (
-        <DayAgenda appointments={appointments} timeZone={timeZone} now={now} />
+        <DayAgenda
+          appointments={appointments}
+          timeZone={timeZone}
+          now={now}
+          actor={member}
+          showDoctor={showDoctor && !doctorId}
+        />
       ) : (
         <WeekGrid
           calendar={calendar}
           appointments={appointments}
           timeZone={timeZone}
           now={now}
+          actor={member}
+          doctorId={doctorId}
+          showDoctor={showDoctor && !doctorId}
         />
       )}
     </>

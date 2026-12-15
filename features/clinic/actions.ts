@@ -10,7 +10,7 @@ import {
 } from "@/lib/actions/action-state";
 import {
   getActiveMembership,
-  requireClinicMember,
+  requirePermission,
   requireUser,
 } from "@/lib/auth/guards";
 import { clinicSettingsSchema, onboardingSchema } from "./schemas";
@@ -49,7 +49,7 @@ export const updateClinicSettingsAction = async (
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember(["OWNER"]);
+  const member = await requirePermission("clinic.manage");
 
   const parsed = clinicSettingsSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);

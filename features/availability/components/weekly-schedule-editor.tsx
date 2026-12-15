@@ -36,10 +36,12 @@ const toInputTime = (minutes: number) =>
   minutes >= 1440 ? "23:59" : minutesToTime(minutes);
 
 type WeeklyScheduleEditorProps = {
+  doctorId: string;
   initialSchedule: WeeklySchedule;
 };
 
 export const WeeklyScheduleEditor = ({
+  doctorId,
   initialSchedule,
 }: WeeklyScheduleEditorProps) => {
   const [schedule, setSchedule] = useState(initialSchedule);
@@ -73,6 +75,7 @@ export const WeeklyScheduleEditor = ({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
+      <input type="hidden" name="doctorId" value={doctorId} />
       <input type="hidden" name="schedule" value={JSON.stringify(schedule)} />
       <ul className="divide-border flex flex-col divide-y rounded-lg border">
         {DISPLAY_ORDER.map((weekday) => {

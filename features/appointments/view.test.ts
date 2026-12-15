@@ -43,5 +43,8 @@ describe("resolveCalendar", () => {
     expect(calendarHref("day", "2027-03-05")).toBe(
       "/dashboard/appointments?view=day&date=2027-03-05",
     );
+    expect(calendarHref("week", "2027-03-05", "doc1")).toBe(
+      "/dashboard/appointments?view=week&date=2027-03-05&doctor=doc1",
+    );
   });
 });

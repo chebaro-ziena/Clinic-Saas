@@ -15,6 +15,7 @@ import {
 type BookingFormProps = {
   action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
   serviceId: string;
+  doctorId: string;
   startsAt: string;
   /** Generated once per page render, so a double submit books only once. */
   idempotencyKey: string;
@@ -23,6 +24,7 @@ type BookingFormProps = {
 export const BookingForm = ({
   action,
   serviceId,
+  doctorId,
   startsAt,
   idempotencyKey,
 }: BookingFormProps) => {
@@ -32,6 +34,7 @@ export const BookingForm = ({
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="serviceId" value={serviceId} />
+      <input type="hidden" name="doctorId" value={doctorId} />
       <input type="hidden" name="startsAt" value={startsAt} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
 

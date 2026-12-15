@@ -2,7 +2,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { staffBookAppointmentAction } from "@/features/appointments/actions";
 import { BookingFlow } from "@/features/booking/components/booking-flow";
 import { getPublicClinic } from "@/features/booking/service";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 
 const single = (value: string | string[] | undefined) =>
   typeof value === "string" ? value : undefined;
@@ -10,7 +10,7 @@ const single = (value: string | string[] | undefined) =>
 export default async function NewAppointmentPage({
   searchParams,
 }: PageProps<"/dashboard/appointments/new">) {
-  const member = await requireClinicMember();
+  const member = await requirePermission("appointments.book");
   const query = await searchParams;
   const clinic = await getPublicClinic(member.clinic.slug);
 
@@ -28,6 +28,7 @@ export default async function NewAppointmentPage({
           detailsTitle="Patient details"
           selection={{
             service: single(query.service),
+            doctor: single(query.doctor),
             date: single(query.date),
             time: single(query.time),
           }}

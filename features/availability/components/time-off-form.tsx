@@ -8,7 +8,13 @@ import { useActionToast } from "@/hooks/use-action-toast";
 import { fieldError, idleState, valueOr } from "@/lib/actions/action-state";
 import { addTimeOffAction } from "../actions";
 
-export const TimeOffForm = ({ timezone }: { timezone: string }) => {
+export const TimeOffForm = ({
+  timezone,
+  doctorId,
+}: {
+  timezone: string;
+  doctorId: string;
+}) => {
   const [state, formAction] = useActionState(addTimeOffAction, idleState);
   const formRef = useRef<HTMLFormElement>(null);
   useActionToast(state);
@@ -20,6 +26,7 @@ export const TimeOffForm = ({ timezone }: { timezone: string }) => {
 
   return (
     <form ref={formRef} action={formAction} className="flex flex-col gap-4">
+      <input type="hidden" name="doctorId" value={doctorId} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="timeoff-start" label="From" error={errorFor("startsAt")}>
           <Input

@@ -6,12 +6,18 @@ import {
 } from "@/lib/scheduling/timezone";
 import { cn } from "@/lib/utils";
 import type { AppointmentListItem } from "../service";
+import { canManageAppointment, type Actor } from "@/lib/auth/permissions";
 import { nextStatuses } from "../status";
 import { calendarHref, type CalendarState } from "../view";
 import { StatusActions } from "./status-actions";
 import { StatusBadge } from "./status-badge";
 
 type CalendarProps = {
+  actor: Actor;
+  /** Doctor filter to keep in links. */
+  doctorId?: string;
+  /** Show doctor names (clinics with several doctors). */
+  showDoctor: boolean;
   calendar: CalendarState;
   appointments: AppointmentListItem[];
   timeZone: string;
@@ -26,7 +32,9 @@ export const DayAgenda = ({
   appointments,
   timeZone,
   now,
-}: Omit<CalendarProps, "calendar">) => {
+  actor,
+  showDoctor,
+}: Omit<CalendarProps, "calendar" | "doctorId">) => {
   if (appointments.length === 0) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
@@ -63,6 +71,7 @@ export const DayAgenda = ({
               </div>
               <span className="text-muted-foreground">
                 {item.service.name}
+                {showDoctor && ` · ${item.doctor.name}`}
                 {item.patient.phone && ` · ${item.patient.phone}`}
               </span>
               {item.notes && (
@@ -76,7 +85,11 @@ export const DayAgenda = ({
             appointmentId={item.id}
             current={item.status}
             patientName={item.patient.name}
-            options={nextStatuses(item.status, item.startsAt, now)}
+            options={
+              canManageAppointment(actor, item.doctor.id)
+                ? nextStatuses(item.status, item.startsAt, now)
+                : []
+            }
           />
         </li>
       ))}
@@ -89,6 +102,8 @@ export const WeekGrid = ({
   calendar,
   appointments,
   timeZone,
+  doctorId,
+  showDoctor,
 }: CalendarProps) => {
   const byDate = groupByLocalDate(appointments, calendar.dates, timeZone);
   return (
@@ -106,7 +121,7 @@ export const WeekGrid = ({
             )}
           >
             <Link
-              href={calendarHref("day", date)}
+              href={calendarHref("day", date, doctorId)}
               className="flex items-baseline justify-between text-sm font-medium hover:underline"
             >
               {formatLocalDateLabel(date)}
@@ -120,7 +135,7 @@ export const WeekGrid = ({
               {items.map((item) => (
                 <li key={item.id}>
                   <Link
-                    href={calendarHref("day", date)}
+                    href={calendarHref("day", date, doctorId)}
                     className={cn(
                       "hover:bg-muted flex flex-col rounded-md border px-2 py-1 text-xs",
                       item.status === "CANCELLED" &&
@@ -133,7 +148,7 @@ export const WeekGrid = ({
                     </span>
                     <span className="truncate">{item.patient.name}</span>
                     <span className="text-muted-foreground truncate">
-                      {item.service.name}
+                      {showDoctor ? item.doctor.name : item.service.name}
                     </span>
                   </Link>
                 </li>

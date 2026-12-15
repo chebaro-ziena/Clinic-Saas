@@ -19,6 +19,7 @@ import { unique } from "./helpers";
 
 type Setup = {
   clinic: PublicClinic;
+  doctorId: string;
   serviceId: string;
   hiddenServiceId: string;
 };
@@ -60,8 +61,9 @@ const setupClinic = async (): Promise<Setup> => {
     return { serviceId: service.id, hiddenServiceId: hidden.id };
   });
   const clinic = await getPublicClinic(slug);
-  if (!clinic) throw new Error("fixture clinic not found");
-  return { clinic, ...ids };
+  const doctorId = clinic?.doctors[0]?.id;
+  if (!clinic || !doctorId) throw new Error("fixture clinic not found");
+  return { clinic, doctorId, ...ids };
 };
 
 /** A date inside the booking window, two days from now. */
@@ -74,6 +76,7 @@ const input = (
   overrides: Partial<BookingInput> = {},
 ): BookingInput => ({
   serviceId: setup.serviceId,
+  doctorId: setup.doctorId,
   startsAt: slotAt("10:00"),
   name: "Pat Patient",
   email: `${unique("pat")}@x.io`,
@@ -96,7 +99,9 @@ beforeAll(async () => {
 
 describe("public clinic lookup", () => {
   it("finds a clinic by slug with only bookable services", async () => {
-    expect(setup.clinic.doctor.name).toBe("Dr Book");
+    expect(setup.clinic.doctors.map((doctor) => doctor.name)).toEqual([
+      "Dr Book",
+    ]);
     expect(setup.clinic.services.map((service) => service.name)).toEqual([
       "Checkup",
     ]);
@@ -120,7 +125,7 @@ describe("available slots", () => {
     getAvailableSlots({
       clinicId: target.clinic.id,
       timeZone: "UTC",
-      doctorId: target.clinic.doctor.id,
+      doctorId: target.doctorId,
       durationMinutes: 30,
       date,
       now: new Date(),
@@ -141,7 +146,7 @@ describe("available slots", () => {
       tx.timeOff.create({
         data: {
           clinicId: own.clinic.id,
-          doctorId: own.clinic.doctor.id,
+          doctorId: own.doctorId,
           startsAt: slotAt("12:00", 3),
           endsAt: slotAt("17:00", 3),
         },
