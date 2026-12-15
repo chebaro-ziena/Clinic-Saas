@@ -134,6 +134,7 @@ model Clinic {
   subscription      Subscription?
   payments          Payment[]
   idempotencyKeys   IdempotencyKey[]
+  invitations       Invitation[]
 
   @@index([details(ops: JsonbPathOps)], type: Gin, map: "Clinic_details_gin_idx")
 }
@@ -341,4 +342,26 @@ model AuditLog {
 
   @@index([clinicId, createdAt(sort: Desc)])
   @@index([tableName, recordId])
+}
+
+/// Pending team invite. The emailed link carries a random token; only its
+/// SHA-256 hash is stored. Never hard-deleted: revoke with `revokedAt`.
+model Invitation {
+  id           String         @id @default(cuid())
+  clinicId     String
+  email        String
+  role         MembershipRole
+  tokenHash    String         @unique
+  invitedById  String?
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  acceptedById String?
+  revokedAt    DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  // Partial unique (clinicId, lower(email)) for open invites is in migration SQL.
+  @@index([clinicId, createdAt(sort: Desc)])
 }
