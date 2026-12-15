@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { TextSkeleton } from "@/components/feedback/text-skeleton";
-import { DashboardNav } from "@/components/layout/dashboard-nav";
+import {
+  ClinicSwitcherServer,
+  DashboardNavServer,
+} from "@/components/layout/dashboard-nav-server";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 
 export default function DashboardShellLayout({
@@ -14,12 +17,17 @@ export default function DashboardShellLayout({
           <Link href="/dashboard" className="font-semibold">
             ClinicSaas
           </Link>
-          <SignOutButton />
+          <div className="flex items-center gap-3">
+            <Suspense fallback={null}>
+              <ClinicSwitcherServer />
+            </Suspense>
+            <SignOutButton />
+          </div>
         </div>
         <div className="mx-auto w-full max-w-5xl px-4 pb-2">
-          {/* usePathname() reads the URL, so dynamic routes need a boundary. */}
+          {/* Reads the session and usePathname(), so it needs a boundary. */}
           <Suspense fallback={<TextSkeleton className="my-1.5 h-6 w-96" />}>
-            <DashboardNav />
+            <DashboardNavServer />
           </Suspense>
         </div>
       </header>

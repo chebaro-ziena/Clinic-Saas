@@ -3,11 +3,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ClinicSettingsForm } from "@/features/clinic/components/clinic-settings-form";
 import { getClinicSettings } from "@/features/clinic/service";
 import { appUrl } from "@/lib/app-url";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 import { clinicDetailsSchema } from "@/lib/validation/clinic";
 
 export default async function SettingsPage() {
-  const member = await requireClinicMember(["OWNER"]);
+  const member = await requirePermission("clinic.manage");
   const clinic = await getClinicSettings(member.clinicId);
   const details = clinicDetailsSchema.partial().safeParse(clinic.details);
   const extra = details.success ? details.data : {};

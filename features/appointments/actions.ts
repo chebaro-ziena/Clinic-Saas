@@ -12,7 +12,7 @@ import {
 import { bookingSchema } from "@/features/booking/schemas";
 import { getPublicClinic } from "@/features/booking/service";
 import { submitBooking } from "@/features/booking/submit";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 import { AppointmentStatus } from "@/lib/generated/prisma/enums";
 import { toLocalDate } from "@/lib/scheduling/calendar";
 import { STATUS_LABELS } from "./status";
@@ -29,7 +29,7 @@ export const setAppointmentStatusAction = async (
   from: string,
   to: string,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember();
+  const member = await requirePermission("appointments.view");
   const parsed = statusChangeSchema.safeParse({ appointmentId, from, to });
   if (!parsed.success) return errorState("This appointment no longer exists.");
 
@@ -55,7 +55,7 @@ export const staffBookAppointmentAction = async (
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember();
+  const member = await requirePermission("appointments.book");
   const parsed = bookingSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);
 

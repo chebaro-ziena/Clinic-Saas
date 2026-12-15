@@ -12,6 +12,7 @@ export const localDateSchema = z
 
 export const bookingSchema = z.object({
   serviceId: z.cuid("Pick a service."),
+  doctorId: z.cuid("Pick a doctor."),
   startsAt: z.iso.datetime({ message: "Pick a time." }).pipe(z.coerce.date()),
   name: z.string().trim().min(2, "At least 2 characters.").max(100),
   email: z.email("Enter a valid email.").trim().toLowerCase().max(254),

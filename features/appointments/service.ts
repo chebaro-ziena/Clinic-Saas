@@ -5,10 +5,11 @@ import {
   type ClinicId,
   type TxClient,
 } from "@/lib/db/tenant";
+import { canManageAppointment, type Actor } from "@/lib/auth/permissions";
 import type { AppointmentStatus } from "@/lib/generated/prisma/enums";
 import { ACTIVE_STATUSES, checkTransition } from "./status";
 
-type TenantActor = { clinicId: ClinicId; userId: string };
+type TenantActor = Actor & { clinicId: ClinicId; userId: string };
 
 export type AppointmentListItem = {
   id: string;
@@ -17,6 +18,7 @@ export type AppointmentListItem = {
   status: AppointmentStatus;
   notes: string | null;
   service: { id: string; name: string };
+  doctor: { id: string; name: string };
   patient: { id: string; name: string; email: string; phone: string | null };
 };
 
@@ -27,11 +29,12 @@ type AppointmentRow = {
   status: AppointmentStatus;
   notes: string | null;
   serviceId: string;
+  doctorId: string;
   patientId: string;
 };
 
 /**
- * Joins services and patients in memory. Prisma would run nested selects in
+ * Joins services, doctors and patients in memory. Prisma would run nested selects in
  * parallel on the single transaction connection, which pg deprecates.
  */
 const attachRelations = async (
@@ -54,12 +57,23 @@ const attachRelations = async (
     },
     select: { id: true, name: true, email: true, phone: true },
   });
+  const doctors = await tx.doctor.findMany({
+    where: {
+      clinicId,
+      id: { in: [...new Set(rows.map((row) => row.doctorId))] },
+    },
+    select: { id: true, name: true },
+  });
   const serviceById = new Map(services.map((service) => [service.id, service]));
+  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]));
   const patientById = new Map(patients.map((patient) => [patient.id, patient]));
-  return rows.flatMap(({ serviceId, patientId, ...row }) => {
+  return rows.flatMap(({ serviceId, doctorId, patientId, ...row }) => {
     const service = serviceById.get(serviceId);
+    const doctor = doctorById.get(doctorId);
     const patient = patientById.get(patientId);
-    return service && patient ? [{ ...row, service, patient }] : [];
+    return service && doctor && patient
+      ? [{ ...row, service, doctor, patient }]
+      : [];
   });
 };
 
@@ -70,17 +84,26 @@ const ROW_SELECT = {
   status: true,
   notes: true,
   serviceId: true,
+  doctorId: true,
   patientId: true,
 } as const;
 
-/** Appointments starting in [from, to), oldest first. Cancelled ones are included. */
+/**
+ * Appointments starting in [from, to), oldest first, optionally for one doctor.
+ * Cancelled ones are included.
+ */
 export const listAppointments = (
   clinicId: ClinicId,
-  { from, to }: { from: Date; to: Date },
+  { from, to, doctorId }: { from: Date; to: Date; doctorId?: string },
 ) =>
   withTenant({ clinicId }, async (tx) => {
     const rows = await tx.appointment.findMany({
-      where: { clinicId, startsAt: { gte: from, lt: to }, ...notDeleted },
+      where: {
+        clinicId,
+        startsAt: { gte: from, lt: to },
+        ...(doctorId && { doctorId }),
+        ...notDeleted,
+      },
       orderBy: { startsAt: "asc" },
       select: ROW_SELECT,
     });
@@ -145,6 +168,7 @@ const CONFLICT_MESSAGE =
 export type StatusChangeResult =
   | { ok: true }
   | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "forbidden"; message: string }
   | { ok: false; reason: "conflict"; message: string }
   | { ok: false; reason: "not_allowed"; message: string };
 
@@ -155,7 +179,7 @@ export type StatusChangeResult =
  * and nobody silently overrides a change they never saw.
  */
 export const setAppointmentStatus = (
-  { clinicId, userId }: TenantActor,
+  { clinicId, userId, role, doctorId }: TenantActor,
   appointmentId: string,
   { from, to }: StatusChange,
   now = new Date(),
@@ -163,9 +187,16 @@ export const setAppointmentStatus = (
   withTenant({ clinicId, userId }, async (tx) => {
     const appointment = await tx.appointment.findFirst({
       where: { id: appointmentId, clinicId, ...notDeleted },
-      select: { status: true, startsAt: true },
+      select: { status: true, startsAt: true, doctorId: true },
     });
     if (!appointment) return { ok: false, reason: "not_found" };
+    if (!canManageAppointment({ role, doctorId }, appointment.doctorId)) {
+      return {
+        ok: false,
+        reason: "forbidden",
+        message: "You can only change your own appointments.",
+      };
+    }
     if (appointment.status !== from) {
       return { ok: false, reason: "conflict", message: CONFLICT_MESSAGE };
     }

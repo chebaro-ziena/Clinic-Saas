@@ -18,13 +18,14 @@ import { StatusBadge } from "@/features/appointments/components/status-badge";
 import { listPatientAppointments } from "@/features/appointments/service";
 import { nextStatuses } from "@/features/appointments/status";
 import { getPatient } from "@/features/patients/service";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
+import { canManageAppointment } from "@/lib/auth/permissions";
 import { formatDateInZone, formatInTimeZone } from "@/lib/scheduling/timezone";
 
 export default async function PatientPage({
   params,
 }: PageProps<"/dashboard/patients/[patientId]">) {
-  const member = await requireClinicMember();
+  const member = await requirePermission("patients.view");
   const { patientId } = await params;
   if (!z.cuid().safeParse(patientId).success) notFound();
 
@@ -118,6 +119,7 @@ export default async function PatientPage({
                 <TableRow>
                   <TableHead>When</TableHead>
                   <TableHead>Service</TableHead>
+                  <TableHead>Doctor</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="sr-only">Actions</TableHead>
                 </TableRow>
@@ -129,6 +131,7 @@ export default async function PatientPage({
                       {formatInTimeZone(item.startsAt, timeZone)}
                     </TableCell>
                     <TableCell>{item.service.name}</TableCell>
+                    <TableCell>{item.doctor.name}</TableCell>
                     <TableCell>
                       <StatusBadge status={item.status} />
                     </TableCell>
@@ -137,7 +140,11 @@ export default async function PatientPage({
                         appointmentId={item.id}
                         current={item.status}
                         patientName={patient.name}
-                        options={nextStatuses(item.status, item.startsAt, now)}
+                        options={
+                          canManageAppointment(member, item.doctor.id)
+                            ? nextStatuses(item.status, item.startsAt, now)
+                            : []
+                        }
                       />
                     </TableCell>
                   </TableRow>

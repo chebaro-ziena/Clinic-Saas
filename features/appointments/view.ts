@@ -46,5 +46,9 @@ export const resolveCalendar = (
   };
 };
 
-export const calendarHref = (view: CalendarView, date: LocalDate) =>
-  `/dashboard/appointments?view=${view}&date=${date}`;
+export const calendarHref = (
+  view: CalendarView,
+  date: LocalDate,
+  doctorId?: string,
+) =>
+  `/dashboard/appointments?view=${view}&date=${date}${doctorId ? `&doctor=${doctorId}` : ""}`;

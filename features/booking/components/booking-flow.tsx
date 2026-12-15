@@ -20,7 +20,12 @@ import {
 } from "../service";
 import { BookingForm } from "./booking-form";
 
-type Selection = { service?: string; date?: string; time?: string };
+type Selection = {
+  service?: string;
+  doctor?: string;
+  date?: string;
+  time?: string;
+};
 
 type BookingFlowProps = {
   clinic: PublicClinic;
@@ -69,8 +74,9 @@ const Step = ({
 );
 
 /**
- * Server-rendered booking steps driven by the URL (?service, ?date, ?time),
- * so every step is linkable and works without client JavaScript.
+ * Server-rendered booking steps driven by the URL (?service, ?doctor, ?date,
+ * ?time), so every step is linkable and works without client JavaScript.
+ * The doctor step is skipped when the clinic has a single doctor.
  */
 export const BookingFlow = async ({
   clinic,
@@ -80,6 +86,12 @@ export const BookingFlow = async ({
   detailsTitle = "Your details",
 }: BookingFlowProps) => {
   const service = clinic.services.find((item) => item.id === selection.service);
+  const onlyDoctor =
+    clinic.doctors.length === 1 ? clinic.doctors[0] : undefined;
+  const doctor =
+    onlyDoctor ?? clinic.doctors.find((item) => item.id === selection.doctor);
+  const chooseDoctor = clinic.doctors.length > 1;
+  const timeStep = chooseDoctor ? 3 : 2;
   const range = bookingWindow(clinic.timezone);
   const parsedDate = localDateSchema.safeParse(selection.date);
   const date =
@@ -89,16 +101,17 @@ export const BookingFlow = async ({
       ? parsedDate.data
       : range.first;
 
-  const slots = service
-    ? await getAvailableSlots({
-        clinicId: clinic.id,
-        timeZone: clinic.timezone,
-        doctorId: clinic.doctor.id,
-        durationMinutes: service.durationMinutes,
-        date,
-        now: new Date(),
-      })
-    : [];
+  const slots =
+    service && doctor
+      ? await getAvailableSlots({
+          clinicId: clinic.id,
+          timeZone: clinic.timezone,
+          doctorId: doctor.id,
+          durationMinutes: service.durationMinutes,
+          date,
+          now: new Date(),
+        })
+      : [];
   const selectedSlot = slots.find(
     (slot) => slot.toISOString() === selection.time,
   );
@@ -106,7 +119,7 @@ export const BookingFlow = async ({
     addLocalDays(range.first, index),
   );
 
-  if (clinic.services.length === 0) {
+  if (clinic.services.length === 0 || clinic.doctors.length === 0) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
         This clinic has no services open for online booking yet.
@@ -123,7 +136,11 @@ export const BookingFlow = async ({
             return (
               <li key={item.id}>
                 <Link
-                  href={hrefFor(basePath, { service: item.id, date })}
+                  href={hrefFor(basePath, {
+                    service: item.id,
+                    doctor: doctor?.id,
+                    date,
+                  })}
                   aria-current={selected ? "true" : undefined}
                   scroll={false}
                   className={cn(
@@ -149,8 +166,42 @@ export const BookingFlow = async ({
         </ul>
       </Step>
 
-      {service && (
-        <Step number={2} title="Pick a day and time">
+      {service && chooseDoctor && (
+        <Step number={2} title="Choose a doctor">
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {clinic.doctors.map((item) => {
+              const selected = item.id === doctor?.id;
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={hrefFor(basePath, {
+                      service: service.id,
+                      doctor: item.id,
+                      date,
+                    })}
+                    aria-current={selected ? "true" : undefined}
+                    scroll={false}
+                    className={cn(
+                      "hover:bg-muted flex h-full flex-col gap-1 rounded-lg border p-3 text-sm transition-colors",
+                      selected && "border-primary ring-primary ring-1",
+                    )}
+                  >
+                    <span className="font-medium">{item.name}</span>
+                    {item.specialty && (
+                      <span className="text-muted-foreground">
+                        {item.specialty}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Step>
+      )}
+
+      {service && doctor && (
+        <Step number={timeStep} title="Pick a day and time">
           <p className="text-muted-foreground mb-3 text-sm">
             Times are shown in the clinic&apos;s timezone ({clinic.timezone}).
           </p>
@@ -161,6 +212,7 @@ export const BookingFlow = async ({
                   <Link
                     href={hrefFor(basePath, {
                       service: service.id,
+                      doctor: doctor.id,
                       date: day,
                     })}
                     aria-current={day === date ? "date" : undefined}
@@ -194,6 +246,7 @@ export const BookingFlow = async ({
                     <Link
                       href={hrefFor(basePath, {
                         service: service.id,
+                        doctor: doctor.id,
                         date,
                         time,
                       })}
@@ -215,17 +268,17 @@ export const BookingFlow = async ({
         </Step>
       )}
 
-      {service && selectedSlot && (
-        <Step number={3} title={detailsTitle}>
+      {service && doctor && selectedSlot && (
+        <Step number={timeStep + 1} title={detailsTitle}>
           <p className="mb-4 text-sm">
             <span className="font-medium">{service.name}</span> with{" "}
-            {clinic.doctor.name},{" "}
-            {formatInTimeZone(selectedSlot, clinic.timezone)}
+            {doctor.name}, {formatInTimeZone(selectedSlot, clinic.timezone)}
           </p>
           <BookingForm
             key={selectedSlot.toISOString()}
             action={action}
             serviceId={service.id}
+            doctorId={doctor.id}
             startsAt={selectedSlot.toISOString()}
             idempotencyKey={randomUUID()}
           />

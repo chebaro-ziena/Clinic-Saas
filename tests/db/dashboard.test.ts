@@ -23,6 +23,7 @@ type Setup = {
   clinicId: ClinicId;
   ownerId: string;
   ownerEmail: string;
+  doctorId: string;
   serviceId: string;
 };
 
@@ -62,9 +63,11 @@ const setupClinic = async (): Promise<Setup> => {
     return service.id;
   });
   const clinic = await getPublicClinic(slug);
-  if (!clinic) throw new Error("fixture clinic not found");
+  const doctorId = clinic?.doctors[0]?.id;
+  if (!clinic || !doctorId) throw new Error("fixture clinic not found");
   return {
     clinic,
+    doctorId,
     clinicId: clinic.id,
     ownerId: owner.id,
     ownerEmail,
@@ -96,7 +99,7 @@ const insertAppointment = (
     tx.appointment.create({
       data: {
         clinicId: setup.clinicId,
-        doctorId: setup.clinic.doctor.id,
+        doctorId: setup.doctorId,
         serviceId: setup.serviceId,
         patientId,
         startsAt,
@@ -110,6 +113,8 @@ const insertAppointment = (
 const actor = (setup: Setup) => ({
   clinicId: setup.clinicId,
   userId: setup.ownerId,
+  role: "OWNER" as const,
+  doctorId: setup.doctorId,
 });
 
 let setup: Setup;
@@ -291,6 +296,7 @@ describe("calendar queries", () => {
     const tomorrow = addLocalDays(localToday(new Date(), "UTC"), 1);
     await bookAppointment(own.clinic, {
       serviceId: own.serviceId,
+      doctorId: own.doctorId,
       startsAt: new Date(`${tomorrow}T10:00:00Z`),
       name: "Next Pat",
       email: `${unique("n")}@x.io`,
@@ -369,6 +375,7 @@ describe("staff booking and notifications", () => {
       own.clinic,
       {
         serviceId: own.serviceId,
+        doctorId: own.doctorId,
         startsAt: new Date(`${tomorrow}T11:00:00Z`),
         name: "Walk In",
         email: `${unique("w")}@x.io`,

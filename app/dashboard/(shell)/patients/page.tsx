@@ -12,7 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { listPatients } from "@/features/patients/service";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 import { formatInTimeZone } from "@/lib/scheduling/timezone";
 
 const single = (value: string | string[] | undefined) =>
@@ -29,7 +29,7 @@ const pageHref = (query: string, page: number) => {
 export default async function PatientsPage({
   searchParams,
 }: PageProps<"/dashboard/patients">) {
-  const member = await requireClinicMember();
+  const member = await requirePermission("patients.view");
   const params = await searchParams;
   const query = (single(params.q) ?? "").slice(0, 100);
   const requestedPage = Number.parseInt(single(params.page) ?? "1", 10);

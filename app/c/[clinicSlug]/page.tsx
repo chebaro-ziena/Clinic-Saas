@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { bookAppointmentAction } from "@/features/booking/actions";
 import { BookingFlow } from "@/features/booking/components/booking-flow";
+import { connection } from "next/server";
 import { getPublicClinic } from "@/features/booking/service";
 
 const single = (value: string | string[] | undefined) =>
@@ -11,11 +12,12 @@ export const generateMetadata = async ({
   params,
 }: PageProps<"/c/[clinicSlug]">): Promise<Metadata> => {
   const { clinicSlug } = await params;
+  await connection(); // per-request data: opt out of prerendering first
   const clinic = await getPublicClinic(clinicSlug);
   return clinic
     ? {
         title: `Book an appointment, ${clinic.name}`,
-        description: `Book online with ${clinic.doctor.name} at ${clinic.name}.`,
+        description: `Book online at ${clinic.name}.`,
       }
     : { title: "Clinic not found" };
 };
@@ -26,6 +28,7 @@ export default async function PublicBookingPage({
 }: PageProps<"/c/[clinicSlug]">) {
   const { clinicSlug } = await params;
   const query = await searchParams;
+  await connection(); // per-request data: opt out of prerendering first
   const clinic = await getPublicClinic(clinicSlug);
   if (!clinic) notFound();
 
@@ -34,8 +37,7 @@ export default async function PublicBookingPage({
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold text-balance">{clinic.name}</h1>
         <p className="text-muted-foreground text-sm">
-          {clinic.doctor.name}
-          {clinic.doctor.specialty && ` · ${clinic.doctor.specialty}`}
+          {clinic.doctors.map((doctor) => doctor.name).join(", ")}
           {clinic.address && ` · ${clinic.address}`}
         </p>
       </header>
@@ -45,6 +47,7 @@ export default async function PublicBookingPage({
         action={bookAppointmentAction.bind(null, clinic.slug)}
         selection={{
           service: single(query.service),
+          doctor: single(query.doctor),
           date: single(query.date),
           time: single(query.time),
         }}

@@ -30,6 +30,12 @@ import {
   type BookingInput,
 } from "./schemas";
 
+export type PublicDoctor = {
+  id: string;
+  name: string;
+  specialty: string | null;
+};
+
 export type PublicClinic = {
   id: ClinicId;
   name: string;
@@ -37,7 +43,8 @@ export type PublicClinic = {
   timezone: string;
   address: string | null;
   phone: string | null;
-  doctor: { id: string; name: string; specialty: string | null };
+  /** Bookable doctors (not removed), by name. */
+  doctors: PublicDoctor[];
   services: {
     id: string;
     name: string;
@@ -81,13 +88,11 @@ export const getPublicClinic = async (
         phone: true,
       },
     });
-    // One doctor per clinic until Phase 6.
-    const doctor = await tx.doctor.findFirst({
+    const doctors = await tx.doctor.findMany({
       where: { clinicId, ...notDeleted },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
       select: { id: true, name: true, specialty: true },
     });
-    if (!doctor) return null;
     const services = await tx.service.findMany({
       where: { clinicId, active: true, ...notDeleted },
       orderBy: { name: "asc" },
@@ -99,7 +104,7 @@ export const getPublicClinic = async (
         priceCents: true,
       },
     });
-    return { id: clinicId, ...clinic, doctor, services };
+    return { id: clinicId, ...clinic, doctors, services };
   });
 };
 
@@ -198,7 +203,7 @@ export type BookingResult = { appointmentId: string };
  * Pass `actorUserId` when a staff member books, so the audit log records them.
  */
 export const bookAppointment = async (
-  clinic: Pick<PublicClinic, "id" | "timezone" | "doctor">,
+  clinic: Pick<PublicClinic, "id" | "timezone">,
   input: BookingInput,
   { now = new Date(), actorUserId }: { now?: Date; actorUserId?: string } = {},
 ): Promise<BookingResult & { created: boolean }> => {
@@ -227,6 +232,15 @@ export const bookAppointment = async (
               "This service is no longer available.",
             );
           }
+          const doctor = await tx.doctor.findFirst({
+            where: { id: input.doctorId, clinicId, ...notDeleted },
+            select: { id: true },
+          });
+          if (!doctor) {
+            throw new BookingNotAllowedError(
+              "This doctor is no longer taking bookings.",
+            );
+          }
           const date = utcToZonedLocal(input.startsAt, clinic.timezone).slice(
             0,
             10,
@@ -234,7 +248,7 @@ export const bookAppointment = async (
           const slots = await loadSlots(tx, {
             clinicId,
             timeZone: clinic.timezone,
-            doctorId: clinic.doctor.id,
+            doctorId: doctor.id,
             durationMinutes: service.durationMinutes,
             date,
             now,
@@ -248,7 +262,7 @@ export const bookAppointment = async (
           const appointment = await tx.appointment.create({
             data: {
               clinicId,
-              doctorId: clinic.doctor.id,
+              doctorId: doctor.id,
               serviceId: service.id,
               patientId,
               startsAt: input.startsAt,

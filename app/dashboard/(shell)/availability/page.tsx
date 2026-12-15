@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -10,23 +12,34 @@ import { RemoveTimeOffButton } from "@/features/availability/components/remove-t
 import { TimeOffForm } from "@/features/availability/components/time-off-form";
 import { WeeklyScheduleEditor } from "@/features/availability/components/weekly-schedule-editor";
 import {
-  getManagedDoctor,
   getWeeklySchedule,
   listUpcomingTimeOff,
 } from "@/features/availability/service";
+import { listDoctors } from "@/features/doctors/service";
 import { requireClinicMember } from "@/lib/auth/guards";
+import { canManageSchedule } from "@/lib/auth/permissions";
 import { formatInTimeZone } from "@/lib/scheduling/timezone";
 
-export default async function AvailabilityPage() {
-  const member = await requireClinicMember(["OWNER", "DOCTOR"]);
-  const doctor = await getManagedDoctor(member);
+export default async function AvailabilityPage({
+  searchParams,
+}: PageProps<"/dashboard/availability">) {
+  const member = await requireClinicMember();
+  const { doctor: requested } = await searchParams;
   const { timezone } = member.clinic;
+  // Owners and staff edit any doctor; doctors only themselves.
+  const doctors = (await listDoctors(member.clinicId)).filter((item) =>
+    canManageSchedule(member, item.id),
+  );
+  const doctor =
+    doctors.find((item) => item.id === requested) ??
+    doctors.find((item) => item.id === member.doctorId) ??
+    doctors[0];
 
   if (!doctor) {
     return (
       <PageHeader
         title="Availability"
-        description="No doctor profile found for this clinic."
+        description="You don't have a doctor profile in this clinic, so there is no schedule to manage."
       />
     );
   }
@@ -42,6 +55,23 @@ export default async function AvailabilityPage() {
         title="Availability"
         description={`${doctor.name}'s working hours and time off, in ${timezone}.`}
       />
+      {doctors.length > 1 && (
+        <nav aria-label="Doctors" className="flex flex-wrap gap-1">
+          {doctors.map((item) => (
+            <Link
+              key={item.id}
+              href={`/dashboard/availability?doctor=${item.id}`}
+              aria-current={item.id === doctor.id ? "page" : undefined}
+              className={buttonVariants({
+                variant: item.id === doctor.id ? "secondary" : "ghost",
+                size: "sm",
+              })}
+            >
+              {item.name}
+            </Link>
+          ))}
+        </nav>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Weekly working hours</CardTitle>
@@ -50,7 +80,11 @@ export default async function AvailabilityPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <WeeklyScheduleEditor initialSchedule={schedule} />
+          <WeeklyScheduleEditor
+            key={doctor.id}
+            doctorId={doctor.id}
+            initialSchedule={schedule}
+          />
         </CardContent>
       </Card>
       <Card>
@@ -61,7 +95,11 @@ export default async function AvailabilityPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
-          <TimeOffForm timezone={timezone} />
+          <TimeOffForm
+            key={doctor.id}
+            timezone={timezone}
+            doctorId={doctor.id}
+          />
           {timeOff.length > 0 && (
             <ul className="divide-border flex flex-col divide-y rounded-lg border">
               {timeOff.map((entry) => {

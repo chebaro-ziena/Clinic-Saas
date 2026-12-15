@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { CheckCircle2Icon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,6 +22,7 @@ export default async function BookingConfirmedPage({
   params,
 }: PageProps<"/c/[clinicSlug]/booked/[appointmentId]">) {
   const { clinicSlug, appointmentId } = await params;
+  await connection(); // per-request data: opt out of prerendering first
   const clinic = await getPublicClinic(clinicSlug);
   if (!clinic) notFound();
   const booking = await getBookingDetails(clinic.id, appointmentId);

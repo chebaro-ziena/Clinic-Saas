@@ -8,10 +8,7 @@ import {
 
 type TenantActor = { clinicId: ClinicId; userId: string };
 
-/**
- * The doctor whose calendar the signed-in member manages. Phase 1 has one
- * doctor per clinic (the owner); multi-doctor selection comes in Phase 6.
- */
+/** The member's own doctor profile, else the clinic's first doctor. */
 export const getManagedDoctor = ({ clinicId, userId }: TenantActor) =>
   withTenant({ clinicId }, async (tx) => {
     const own = await tx.doctor.findFirst({
@@ -78,6 +75,20 @@ export const addTimeOff = (
   withTenant({ clinicId, userId }, (tx) =>
     tx.timeOff.create({ data: { clinicId, doctorId, ...range } }),
   );
+
+/** Which doctor a time-off entry belongs to (for permission checks). */
+export const getTimeOffDoctorId = async (
+  clinicId: ClinicId,
+  timeOffId: string,
+) => {
+  const entry = await withTenant({ clinicId }, (tx) =>
+    tx.timeOff.findFirst({
+      where: { id: timeOffId, clinicId },
+      select: { doctorId: true },
+    }),
+  );
+  return entry?.doctorId ?? null;
+};
 
 export const removeTimeOff = async (
   { clinicId, userId }: TenantActor,

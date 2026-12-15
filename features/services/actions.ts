@@ -8,12 +8,10 @@ import {
   validationErrorState,
   type ActionState,
 } from "@/lib/actions/action-state";
-import { requireClinicMember } from "@/lib/auth/guards";
-import type { MembershipRole } from "@/lib/generated/prisma/client";
+import { requirePermission } from "@/lib/auth/guards";
 import { serviceSchema } from "./schemas";
 import * as services from "./service";
 
-const MANAGERS: readonly MembershipRole[] = ["OWNER", "STAFF"];
 const idSchema = z.cuid();
 const SERVICES_PATH = "/dashboard/services";
 const notFound = errorState("This service no longer exists.");
@@ -22,7 +20,7 @@ export const createServiceAction = async (
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember(MANAGERS);
+  const member = await requirePermission("services.manage");
   const parsed = serviceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);
 
@@ -36,7 +34,7 @@ export const updateServiceAction = async (
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember(MANAGERS);
+  const member = await requirePermission("services.manage");
   const parsed = serviceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return validationErrorState(parsed.error, formData);
   if (!idSchema.safeParse(serviceId).success) return notFound;
@@ -50,7 +48,7 @@ export const setServiceActiveAction = async (
   serviceId: string,
   active: boolean,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember(MANAGERS);
+  const member = await requirePermission("services.manage");
   if (!idSchema.safeParse(serviceId).success) return notFound;
 
   const updated = await services.setServiceActive(member, serviceId, active);
@@ -64,7 +62,7 @@ export const setServiceActiveAction = async (
 export const deleteServiceAction = async (
   serviceId: string,
 ): Promise<ActionState> => {
-  const member = await requireClinicMember(MANAGERS);
+  const member = await requirePermission("services.manage");
   if (!idSchema.safeParse(serviceId).success) return notFound;
 
   const deleted = await services.deleteService(member, serviceId);

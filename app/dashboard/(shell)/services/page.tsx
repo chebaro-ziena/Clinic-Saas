@@ -18,10 +18,10 @@ import {
 } from "@/features/services/components/service-row-actions";
 import { formatPrice } from "@/features/services/schemas";
 import { listServices } from "@/features/services/service";
-import { requireClinicMember } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 
 export default async function ServicesPage() {
-  const member = await requireClinicMember(["OWNER", "STAFF"]);
+  const member = await requirePermission("services.manage");
   const services = await listServices(member.clinicId);
 
   return (
