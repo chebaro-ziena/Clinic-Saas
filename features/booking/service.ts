@@ -1,6 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { ACTIVE_STATUSES } from "@/features/appointments/status";
+import { resolveAccess } from "@/lib/billing/access";
+import { planForPrice } from "@/lib/billing/plans";
 import { accessFromBilling, loadClinicBilling } from "@/lib/billing/service";
 import { db } from "@/lib/db/client";
 import { isOverlapViolation, SlotUnavailableError } from "@/lib/db/errors";
@@ -120,6 +122,54 @@ export const getPublicClinic = async (
     };
   });
 };
+
+export type BookableClinic = { slug: string; updatedAt: Date };
+
+/**
+ * Clinics whose public booking page is worth indexing: not deleted and taking
+ * bookings (trial or live subscription, rule 6). System scope: crosses tenants
+ * and returns only public fields.
+ */
+export const listBookableClinics = (
+  now = new Date(),
+): Promise<BookableClinic[]> =>
+  withSystem(async (tx) => {
+    const clinics = await tx.clinic.findMany({
+      where: notDeleted,
+      orderBy: { slug: "asc" },
+      select: {
+        slug: true,
+        updatedAt: true,
+        trialEndsAt: true,
+        subscription: {
+          select: {
+            status: true,
+            stripePriceId: true,
+            currentPeriodEnd: true,
+            cancelAtPeriodEnd: true,
+          },
+        },
+      },
+    });
+    return clinics
+      .filter(
+        ({ trialEndsAt, subscription }) =>
+          resolveAccess(
+            {
+              trialEndsAt,
+              subscription: subscription && {
+                status: subscription.status,
+                priceId: subscription.stripePriceId,
+                currentPeriodEnd: subscription.currentPeriodEnd,
+                cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+              },
+            },
+            now,
+            planForPrice,
+          ).active,
+      )
+      .map(({ slug, updatedAt }) => ({ slug, updatedAt }));
+  });
 
 /** First and last bookable local dates. */
 export const bookingWindow = (timeZone: string, now = new Date()) => {
