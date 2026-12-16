@@ -1,5 +1,6 @@
 "use client";
 
+import { useDocumentMessages } from "@/hooks/use-document-messages";
 import { Button } from "@/components/ui/button";
 
 type ErrorFallbackProps = {
@@ -10,16 +11,21 @@ type ErrorFallbackProps = {
 
 /** Friendly error state with a retry action, used by error.tsx boundaries. */
 export const ErrorFallback = ({
-  title = "Something went wrong",
-  description = "Please try again. If the problem continues, contact support.",
+  title,
+  description,
   onRetry,
-}: ErrorFallbackProps) => (
-  <div
-    role="alert"
-    className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
-  >
-    <h2 className="text-xl font-semibold">{title}</h2>
-    <p className="text-muted-foreground text-sm text-pretty">{description}</p>
-    <Button onClick={onRetry}>Try again</Button>
-  </div>
-);
+}: ErrorFallbackProps) => {
+  const { t } = useDocumentMessages();
+  return (
+    <div
+      role="alert"
+      className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+    >
+      <h2 className="text-xl font-semibold">{title ?? t.common.errorTitle}</h2>
+      <p className="text-muted-foreground text-sm text-pretty">
+        {description ?? t.common.errorBody}
+      </p>
+      <Button onClick={onRetry}>{t.common.tryAgain}</Button>
+    </div>
+  );
+};

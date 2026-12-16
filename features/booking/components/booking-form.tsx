@@ -1,5 +1,6 @@
 "use client";
 
+import type { Messages } from "@/lib/i18n/messages/en";
 import { useActionState } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
@@ -19,6 +20,7 @@ type BookingFormProps = {
   startsAt: string;
   /** Generated once per page render, so a double submit books only once. */
   idempotencyKey: string;
+  labels: Messages["booking"]["form"];
 };
 
 export const BookingForm = ({
@@ -27,6 +29,7 @@ export const BookingForm = ({
   doctorId,
   startsAt,
   idempotencyKey,
+  labels,
 }: BookingFormProps) => {
   const [state, formAction] = useActionState(action, idleState);
   const errorFor = (field: string) => fieldError(state, field);
@@ -47,7 +50,7 @@ export const BookingForm = ({
         </p>
       )}
 
-      <Field id="booking-name" label="Full name" error={errorFor("name")}>
+      <Field id="booking-name" label={labels.name} error={errorFor("name")}>
         <Input
           {...fieldAria("booking-name", errorFor("name"))}
           name="name"
@@ -56,7 +59,7 @@ export const BookingForm = ({
           defaultValue={valueOr(state, "name", "")}
         />
       </Field>
-      <Field id="booking-email" label="Email" error={errorFor("email")}>
+      <Field id="booking-email" label={labels.email} error={errorFor("email")}>
         <Input
           {...fieldAria("booking-email", errorFor("email"))}
           name="email"
@@ -66,11 +69,7 @@ export const BookingForm = ({
           defaultValue={valueOr(state, "email", "")}
         />
       </Field>
-      <Field
-        id="booking-phone"
-        label="Phone (optional)"
-        error={errorFor("phone")}
-      >
+      <Field id="booking-phone" label={labels.phone} error={errorFor("phone")}>
         <Input
           {...fieldAria("booking-phone", errorFor("phone"))}
           name="phone"
@@ -79,11 +78,7 @@ export const BookingForm = ({
           defaultValue={valueOr(state, "phone", "")}
         />
       </Field>
-      <Field
-        id="booking-notes"
-        label="Anything the clinic should know? (optional)"
-        error={errorFor("notes")}
-      >
+      <Field id="booking-notes" label={labels.notes} error={errorFor("notes")}>
         <Textarea
           {...fieldAria("booking-notes", errorFor("notes"))}
           name="notes"
@@ -91,7 +86,7 @@ export const BookingForm = ({
           defaultValue={valueOr(state, "notes", "")}
         />
       </Field>
-      <SubmitButton pendingLabel="Booking…">Confirm booking</SubmitButton>
+      <SubmitButton pendingLabel={labels.pending}>{labels.submit}</SubmitButton>
     </form>
   );
 };

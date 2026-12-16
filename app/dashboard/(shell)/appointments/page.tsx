@@ -77,7 +77,7 @@ export default async function AppointmentsPage({
             aria-label={`Previous ${calendar.view}`}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
-            <ChevronLeftIcon />
+            <ChevronLeftIcon className="rtl:rotate-180" />
           </Link>
           <Link
             href={calendarHref(calendar.view, calendar.today, doctorId)}
@@ -90,9 +90,9 @@ export default async function AppointmentsPage({
             aria-label={`Next ${calendar.view}`}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
-            <ChevronRightIcon />
+            <ChevronRightIcon className="rtl:rotate-180" />
           </Link>
-          <h2 className="ml-2 text-lg font-medium tabular-nums">{title}</h2>
+          <h2 className="ms-2 text-lg font-medium tabular-nums">{title}</h2>
         </div>
         <nav
           aria-label="Calendar view"

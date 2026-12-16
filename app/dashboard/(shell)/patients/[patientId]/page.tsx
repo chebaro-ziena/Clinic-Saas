@@ -54,7 +54,7 @@ export default async function PatientPage({
           className: "self-start",
         })}
       >
-        <ArrowLeftIcon /> Patients
+        <ArrowLeftIcon className="rtl:rotate-180" /> Patients
       </Link>
       <PageHeader
         title={patient.name}

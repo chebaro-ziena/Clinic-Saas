@@ -71,7 +71,7 @@ export default async function PatientsPage({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Contact</TableHead>
-                <TableHead className="text-right">Appointments</TableHead>
+                <TableHead className="text-end">Appointments</TableHead>
                 <TableHead>Latest appointment</TableHead>
               </TableRow>
             </TableHeader>
@@ -92,7 +92,7 @@ export default async function PatientsPage({
                       {patient.phone && <span>{patient.phone}</span>}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {patient.appointmentCount}
                   </TableCell>
                   <TableCell className="tabular-nums">

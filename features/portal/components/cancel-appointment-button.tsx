@@ -8,17 +8,17 @@ import { cancelAppointmentAction } from "../actions";
 type CancelAppointmentButtonProps = {
   appointmentId: string;
   status: string;
-  label: string;
+  labels: { cancel: string; cancelling: string; confirm: string };
 };
 
 export const CancelAppointmentButton = ({
   appointmentId,
   status,
-  label,
+  labels,
 }: CancelAppointmentButtonProps) => {
   const [pending, startTransition] = useTransition();
   const cancel = () => {
-    if (!window.confirm(`Cancel ${label}? This can't be undone.`)) return;
+    if (!window.confirm(labels.confirm)) return;
     startTransition(async () => {
       const result = await cancelAppointmentAction(appointmentId, status);
       if (result.status === "success") toast.success(result.message);
@@ -27,7 +27,7 @@ export const CancelAppointmentButton = ({
   };
   return (
     <Button variant="outline" size="sm" disabled={pending} onClick={cancel}>
-      {pending ? "Cancelling…" : "Cancel"}
+      {pending ? labels.cancelling : labels.cancel}
     </Button>
   );
 };

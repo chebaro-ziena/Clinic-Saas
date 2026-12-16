@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatPrice } from "@/features/services/schemas";
+import { getMessages } from "@/lib/i18n/server";
 import { cn } from "@/lib/utils";
 import { addLocalDays } from "@/lib/scheduling/slots";
 import {
@@ -83,8 +84,9 @@ export const BookingFlow = async ({
   selection,
   basePath,
   action,
-  detailsTitle = "Your details",
+  detailsTitle,
 }: BookingFlowProps) => {
+  const { locale, t } = await getMessages();
   const service = clinic.services.find((item) => item.id === selection.service);
   const onlyDoctor =
     clinic.doctors.length === 1 ? clinic.doctors[0] : undefined;
@@ -122,8 +124,7 @@ export const BookingFlow = async ({
   if (!clinic.acceptingBookings) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
-        This clinic isn&apos;t taking online bookings right now. Please contact
-        the clinic directly.
+        {t.booking.notAccepting}
       </p>
     );
   }
@@ -131,14 +132,14 @@ export const BookingFlow = async ({
   if (clinic.services.length === 0 || clinic.doctors.length === 0) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
-        This clinic has no services open for online booking yet.
+        {t.booking.noServices}
       </p>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <Step number={1} title="Choose a service">
+      <Step number={1} title={t.booking.chooseService}>
         <ul className="grid gap-2 sm:grid-cols-2">
           {clinic.services.map((item) => {
             const selected = item.id === service?.id;
@@ -159,7 +160,7 @@ export const BookingFlow = async ({
                 >
                   <span className="font-medium">{item.name}</span>
                   <span className="text-muted-foreground tabular-nums">
-                    {item.durationMinutes} min
+                    {t.common.minutes(item.durationMinutes)}
                     {item.priceCents > 0 &&
                       ` · ${formatPrice(item.priceCents)}`}
                   </span>
@@ -176,7 +177,7 @@ export const BookingFlow = async ({
       </Step>
 
       {service && chooseDoctor && (
-        <Step number={2} title="Choose a doctor">
+        <Step number={2} title={t.booking.chooseDoctor}>
           <ul className="grid gap-2 sm:grid-cols-2">
             {clinic.doctors.map((item) => {
               const selected = item.id === doctor?.id;
@@ -210,11 +211,14 @@ export const BookingFlow = async ({
       )}
 
       {service && doctor && (
-        <Step number={timeStep} title="Pick a day and time">
+        <Step number={timeStep} title={t.booking.pickTime}>
           <p className="text-muted-foreground mb-3 text-sm">
-            Times are shown in the clinic&apos;s timezone ({clinic.timezone}).
+            {t.booking.timezoneNote(clinic.timezone)}
           </p>
-          <nav aria-label="Days" className="-mx-1 mb-4 overflow-x-auto pb-2">
+          <nav
+            aria-label={t.booking.days}
+            className="-mx-1 mb-4 overflow-x-auto pb-2"
+          >
             <ul className="flex gap-2 px-1">
               {days.map((day) => (
                 <li key={day}>
@@ -232,7 +236,7 @@ export const BookingFlow = async ({
                       className: "whitespace-nowrap",
                     })}
                   >
-                    {formatLocalDateLabel(day)}
+                    {formatLocalDateLabel(day, locale)}
                   </Link>
                 </li>
               ))}
@@ -240,11 +244,13 @@ export const BookingFlow = async ({
           </nav>
           {slots.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              No free times on {formatLocalDateLabel(date)}. Try another day.
+              {t.booking.noTimes(formatLocalDateLabel(date, locale))}
             </p>
           ) : (
             <ul
-              aria-label={`Free times on ${formatLocalDateLabel(date)}`}
+              aria-label={t.booking.freeTimes(
+                formatLocalDateLabel(date, locale),
+              )}
               className="grid grid-cols-3 gap-2 sm:grid-cols-5"
             >
               {slots.map((slot) => {
@@ -278,10 +284,16 @@ export const BookingFlow = async ({
       )}
 
       {service && doctor && selectedSlot && (
-        <Step number={timeStep + 1} title={detailsTitle}>
+        <Step
+          number={timeStep + 1}
+          title={detailsTitle ?? t.booking.yourDetails}
+        >
           <p className="mb-4 text-sm">
-            <span className="font-medium">{service.name}</span> with{" "}
-            {doctor.name}, {formatInTimeZone(selectedSlot, clinic.timezone)}
+            {t.booking.summary(
+              service.name,
+              doctor.name,
+              formatInTimeZone(selectedSlot, clinic.timezone, locale),
+            )}
           </p>
           <BookingForm
             key={selectedSlot.toISOString()}
@@ -290,6 +302,7 @@ export const BookingFlow = async ({
             doctorId={doctor.id}
             startsAt={selectedSlot.toISOString()}
             idempotencyKey={randomUUID()}
+            labels={t.booking.form}
           />
         </Step>
       )}

@@ -58,7 +58,7 @@ export default async function TeamPage() {
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Joined</TableHead>
-              <TableHead className="text-right">Role</TableHead>
+              <TableHead className="text-end">Role</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -105,7 +105,7 @@ export default async function TeamPage() {
                 <TableHead>Email</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Expires</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-end">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

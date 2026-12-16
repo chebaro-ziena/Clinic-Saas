@@ -127,4 +127,8 @@
   html {
     @apply font-sans;
   }
+  /* Arabic text gets a font with Arabic glyphs; Latin falls back to Geist. */
+  html:lang(ar) {
+    font-family: var(--font-arabic), var(--font-geist-sans), sans-serif;
+  }
 }

@@ -1,3 +1,5 @@
+import type { Messages } from "@/lib/i18n/messages/en";
+import { getMessages } from "@/lib/i18n/server";
 import Link from "next/link";
 import { getBillingAccess } from "@/lib/billing/service";
 import { DashboardNav, type NavLink } from "@/components/layout/dashboard-nav";
@@ -9,41 +11,50 @@ import {
 } from "@/lib/auth/guards";
 import { can, type Permission } from "@/lib/auth/permissions";
 
-const LINKS: (NavLink & { permission?: Permission })[] = [
-  { href: "/dashboard", label: "Overview" },
+const LINKS: {
+  href: NavLink["href"];
+  label: keyof Messages["nav"];
+  permission?: Permission;
+}[] = [
+  { href: "/dashboard", label: "overview" },
   {
     href: "/dashboard/appointments",
-    label: "Appointments",
+    label: "appointments",
     permission: "appointments.view",
   },
   {
+    href: "/dashboard/analytics",
+    label: "analytics",
+    permission: "analytics.view",
+  },
+  {
     href: "/dashboard/patients",
-    label: "Patients",
+    label: "patients",
     permission: "patients.view",
   },
   {
     href: "/dashboard/doctors",
-    label: "Doctors",
+    label: "doctors",
     permission: "doctors.manage",
   },
   {
     href: "/dashboard/services",
-    label: "Services",
+    label: "services",
     permission: "services.manage",
   },
-  { href: "/dashboard/availability", label: "Availability" },
-  { href: "/dashboard/team", label: "Team", permission: "team.manage" },
+  { href: "/dashboard/availability", label: "availability" },
+  { href: "/dashboard/team", label: "team", permission: "team.manage" },
   {
     href: "/dashboard/billing",
-    label: "Billing",
+    label: "billing",
     permission: "billing.manage",
   },
   {
     href: "/dashboard/settings",
-    label: "Settings",
+    label: "settings",
     permission: "clinic.manage",
   },
-  { href: "/dashboard/audit", label: "Audit log", permission: "audit.view" },
+  { href: "/dashboard/audit", label: "audit", permission: "audit.view" },
 ];
 
 /** Server side of the nav: only shows links the member's role can open. */
@@ -51,9 +62,10 @@ export const DashboardNavServer = async () => {
   const user = await requireUser();
   const member = await getActiveMembership(user.id);
   if (!member) return null;
+  const { t } = await getMessages();
   const links = LINKS.filter(
     ({ permission }) => !permission || can(member.role, permission),
-  ).map(({ href, label }) => ({ href, label }));
+  ).map(({ href, label }) => ({ href, label: t.nav[label] }));
   return <DashboardNav links={links} />;
 };
 

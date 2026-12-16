@@ -8,13 +8,13 @@ import { rescheduleAppointmentAction } from "../actions";
 type RescheduleFormProps = {
   appointmentId: string;
   startsAt: string;
-  label: string;
+  labels: { submit: string; pending: string };
 };
 
 export const RescheduleForm = ({
   appointmentId,
   startsAt,
-  label,
+  labels,
 }: RescheduleFormProps) => {
   const [state, formAction] = useActionState(
     rescheduleAppointmentAction,
@@ -27,7 +27,7 @@ export const RescheduleForm = ({
       <input type="hidden" name="appointmentId" value={appointmentId} />
       <input type="hidden" name="startsAt" value={startsAt} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      <SubmitButton pendingLabel="Moving…">Move to {label}</SubmitButton>
+      <SubmitButton pendingLabel={labels.pending}>{labels.submit}</SubmitButton>
       {state.status === "error" && (
         <p role="alert" className="text-destructive text-sm">
           {state.message}

@@ -27,6 +27,12 @@ describe("can", () => {
     }
   });
 
+  it("shows clinic-wide analytics to owners and staff, not doctors", () => {
+    expect(can("OWNER", "analytics.view")).toBe(true);
+    expect(can("STAFF", "analytics.view")).toBe(true);
+    expect(can("DOCTOR", "analytics.view")).toBe(false);
+  });
+
   it("lets staff run the front desk but not doctors' services", () => {
     expect(can("STAFF", "services.manage")).toBe(true);
     expect(can("STAFF", "appointments.manageAll")).toBe(true);

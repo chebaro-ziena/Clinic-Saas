@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatInTimeZone,
   formatDateInZone,
   formatLocalDateLabel,
   formatTimeInZone,
@@ -50,5 +51,15 @@ describe("display helpers", () => {
 
   it("labels a calendar date without shifting it", () => {
     expect(formatLocalDateLabel("2027-03-01")).toBe("Mon 1 Mar");
+  });
+
+  it("names months and weekdays in Arabic, keeping the same instant", () => {
+    const date = new Date("2027-03-01T07:00:00Z");
+    expect(formatDateInZone(date, "Asia/Beirut", "ar")).toBe("مارس 1, 2027");
+    expect(formatLocalDateLabel("2027-03-01", "ar")).toBe("اثنين 1 مارس");
+    expect(formatInTimeZone(date, "Asia/Beirut", "ar")).toContain("09:00");
+    expect(formatInTimeZone(date, "Asia/Beirut", "en")).toBe(
+      "Mon, Mar 1, 2027 09:00",
+    );
   });
 });

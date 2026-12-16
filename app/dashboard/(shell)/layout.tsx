@@ -1,3 +1,4 @@
+import { LocaleSwitcherSlot } from "@/components/layout/locale-switcher-server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { TextSkeleton } from "@/components/feedback/text-skeleton";
@@ -22,6 +23,7 @@ export default function DashboardShellLayout({
             <Suspense fallback={null}>
               <ClinicSwitcherServer />
             </Suspense>
+            <LocaleSwitcherSlot />
             <SignOutButton />
           </div>
         </div>

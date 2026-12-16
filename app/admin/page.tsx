@@ -97,10 +97,10 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
               <TableRow>
                 <TableHead>Clinic</TableHead>
                 <TableHead>Plan</TableHead>
-                <TableHead className="text-right">Doctors</TableHead>
-                <TableHead className="text-right">Team</TableHead>
-                <TableHead className="text-right">Patients</TableHead>
-                <TableHead className="text-right">Appts (30d)</TableHead>
+                <TableHead className="text-end">Doctors</TableHead>
+                <TableHead className="text-end">Team</TableHead>
+                <TableHead className="text-end">Patients</TableHead>
+                <TableHead className="text-end">Appts (30d)</TableHead>
                 <TableHead>Created</TableHead>
               </TableRow>
             </TableHeader>
@@ -124,16 +124,16 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                     <TableCell>
                       <Badge variant={badge.variant}>{badge.label}</Badge>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {clinic.usage.doctors}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {clinic.usage.members}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {clinic.usage.patients}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {clinic.usage.recentAppointments}
                     </TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">
