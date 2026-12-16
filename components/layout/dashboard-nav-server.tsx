@@ -43,6 +43,7 @@ const LINKS: (NavLink & { permission?: Permission })[] = [
     label: "Settings",
     permission: "clinic.manage",
   },
+  { href: "/dashboard/audit", label: "Audit log", permission: "audit.view" },
 ];
 
 /** Server side of the nav: only shows links the member's role can open. */

@@ -23,6 +23,7 @@ describe("can", () => {
       expect(can(role, "team.manage")).toBe(false);
       expect(can(role, "clinic.manage")).toBe(false);
       expect(can(role, "doctors.manage")).toBe(false);
+      expect(can(role, "audit.view")).toBe(false);
     }
   });
 
