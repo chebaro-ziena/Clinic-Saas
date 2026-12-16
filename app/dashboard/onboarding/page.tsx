@@ -1,3 +1,5 @@
+import { LocaleProvider } from "@/lib/i18n/client";
+import { getMessages } from "@/lib/i18n/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -14,28 +16,30 @@ import { getActiveMembership, requireUser } from "@/lib/auth/guards";
 export default async function OnboardingPage() {
   const user = await requireUser();
   if (await getActiveMembership(user.id)) redirect("/dashboard");
+  const { locale, t } = await getMessages();
+  const o = t.dash.onboarding;
 
   return (
     <main className="flex flex-1 items-start justify-center p-6 sm:p-10">
       <Card className="w-full max-w-xl">
         <CardHeader>
-          <CardTitle className="text-xl">Set up your clinic</CardTitle>
-          <CardDescription>
-            Takes a minute. You can change everything later in Settings.
-          </CardDescription>
+          <CardTitle className="text-xl">{o.title}</CardTitle>
+          <CardDescription>{o.description}</CardDescription>
           <p className="text-muted-foreground text-sm">
-            Here to manage an appointment you booked?{" "}
+            {o.patientHint}{" "}
             <Link href="/portal" className="underline">
-              Go to My appointments
+              {o.patientLink}
             </Link>
             .
           </p>
         </CardHeader>
         <CardContent>
-          <OnboardingForm
-            defaultDoctorName={user.name ?? ""}
-            appUrl={appUrl()}
-          />
+          <LocaleProvider locale={locale}>
+            <OnboardingForm
+              defaultDoctorName={user.name ?? ""}
+              appUrl={appUrl()}
+            />
+          </LocaleProvider>
         </CardContent>
       </Card>
     </main>

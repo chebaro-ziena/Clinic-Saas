@@ -33,6 +33,37 @@ describe("translateState", () => {
   });
 });
 
+describe("dashboard server messages", () => {
+  it("translates exact messages and templates with their values", () => {
+    expect(translateMessage("Working hours saved.", "ar")).toBe(
+      "تم حفظ أوقات العمل.",
+    );
+    expect(translateMessage("Marked as no-show.", "ar")).toBe(
+      "تم التحديد كـ «لم يحضر».",
+    );
+    expect(translateMessage("Invitation sent to a@b.io.", "ar")).toBe(
+      "تم إرسال الدعوة إلى a@b.io.",
+    );
+    expect(
+      translateMessage("Monday: 09:00 to 12:00 overlaps 11:00 to 13:00.", "ar"),
+    ).toBe(
+      "الاثنين: الفترة من 09:00 إلى 12:00 تتداخل مع الفترة من 11:00 إلى 13:00.",
+    );
+    expect(
+      translateMessage(
+        "The Starter plan includes 1 doctor. Upgrade on the Billing page to add more.",
+        "ar",
+      ),
+    ).toContain("Starter");
+  });
+
+  it("keeps English as is", () => {
+    expect(translateMessage("Marked as no-show.", "en")).toBe(
+      "Marked as no-show.",
+    );
+  });
+});
+
 describe("dictionaries", () => {
   it("cover every server message patients can see", () => {
     expect(

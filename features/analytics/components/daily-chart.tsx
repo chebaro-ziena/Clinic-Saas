@@ -1,27 +1,29 @@
-import { format } from "date-fns";
+import type { Locale } from "@/lib/i18n/config";
+import { messagesFor } from "@/lib/i18n/translate";
+import { formatLocalDateLabel } from "@/lib/scheduling/timezone";
 import type { ClinicMetrics } from "../metrics";
 
-type DailyChartProps = { daily: ClinicMetrics["daily"] };
-
-const label = (date: string) => format(new Date(`${date}T12:00:00`), "MMM d");
+type DailyChartProps = { daily: ClinicMetrics["daily"]; locale: Locale };
 
 /**
  * One series, so no legend. Bars grow from the baseline, carry a hover
  * tooltip, and the same numbers are available as a table below.
  */
-export const DailyChart = ({ daily }: DailyChartProps) => {
+export const DailyChart = ({ daily, locale }: DailyChartProps) => {
+  const t = messagesFor(locale).dash.analytics;
+  const label = (date: string) => formatLocalDateLabel(date, locale);
   const max = Math.max(1, ...daily.map(({ count }) => count));
   const first = daily[0];
   const last = daily.at(-1);
   return (
     <figure className="flex flex-col gap-2">
       <div className="text-muted-foreground flex items-baseline justify-between text-xs tabular-nums">
-        <span>Max {max} a day</span>
+        <span>{t.maxPerDay(max)}</span>
       </div>
       <div
         className="border-border flex h-40 items-end gap-0.5 border-b"
         role="img"
-        aria-label="Appointments per day"
+        aria-label={t.chartLabel}
       >
         {daily.map(({ date, count }) => (
           <div
@@ -46,13 +48,13 @@ export const DailyChart = ({ daily }: DailyChartProps) => {
       )}
       <details className="text-sm">
         <summary className="text-muted-foreground cursor-pointer">
-          Show as table
+          {t.showTable}
         </summary>
         <table className="mt-2 w-full text-start tabular-nums">
           <thead>
             <tr className="text-muted-foreground">
-              <th className="font-normal">Day</th>
-              <th className="font-normal">Appointments</th>
+              <th className="font-normal">{t.day}</th>
+              <th className="font-normal">{t.appointments}</th>
             </tr>
           </thead>
           <tbody>

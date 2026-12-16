@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
+import { useEffect, useRef } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,12 @@ export const TimeOffForm = ({
   timezone: string;
   doctorId: string;
 }) => {
-  const [state, formAction] = useActionState(addTimeOffAction, idleState);
+  const [state, formAction] = useLocalizedActionState(
+    addTimeOffAction,
+    idleState,
+  );
+  const { t } = useMessages();
+  const a = t.dash.availability;
   const formRef = useRef<HTMLFormElement>(null);
   useActionToast(state);
   useEffect(() => {
@@ -28,7 +34,7 @@ export const TimeOffForm = ({
     <form ref={formRef} action={formAction} className="flex flex-col gap-4">
       <input type="hidden" name="doctorId" value={doctorId} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="timeoff-start" label="From" error={errorFor("startsAt")}>
+        <Field id="timeoff-start" label={a.from} error={errorFor("startsAt")}>
           <Input
             {...fieldAria("timeoff-start", errorFor("startsAt"))}
             name="startsAt"
@@ -37,7 +43,7 @@ export const TimeOffForm = ({
             defaultValue={valueOr(state, "startsAt", "")}
           />
         </Field>
-        <Field id="timeoff-end" label="Until" error={errorFor("endsAt")}>
+        <Field id="timeoff-end" label={a.until} error={errorFor("endsAt")}>
           <Input
             {...fieldAria("timeoff-end", errorFor("endsAt"))}
             name="endsAt"
@@ -49,9 +55,9 @@ export const TimeOffForm = ({
       </div>
       <Field
         id="timeoff-reason"
-        label="Reason (optional, not shown to patients)"
+        label={a.reason}
         error={errorFor("reason")}
-        hint={`Times are in the clinic timezone (${timezone}).`}
+        hint={a.reasonHint(timezone)}
       >
         <Input
           {...fieldAria("timeoff-reason", errorFor("reason"))}
@@ -60,8 +66,8 @@ export const TimeOffForm = ({
         />
       </Field>
       <div>
-        <SubmitButton variant="outline" pendingLabel="Adding…">
-          Add time off
+        <SubmitButton variant="outline" pendingLabel={a.adding}>
+          {a.addTimeOff}
         </SubmitButton>
       </div>
     </form>

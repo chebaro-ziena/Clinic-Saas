@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  useActionState,
-  useCallback,
-  useEffect,
-  useState,
-  type ReactElement,
-} from "react";
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import {
@@ -53,7 +48,9 @@ const DoctorForm = ({
   initial: DoctorFormValues;
   onSuccess: () => void;
 }) => {
-  const [state, formAction] = useActionState(action, idleState);
+  const [state, formAction] = useLocalizedActionState(action, idleState);
+  const { t } = useMessages();
+  const d = t.dash.doctors;
   useActionToast(state);
   useEffect(() => {
     if (state.status === "success") onSuccess();
@@ -62,32 +59,32 @@ const DoctorForm = ({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <Field id="doctor-name" label="Name" error={errorFor("name")}>
+      <Field
+        id="doctor-name"
+        label={t.dash.common.name}
+        error={errorFor("name")}
+      >
         <Input
           {...fieldAria("doctor-name", errorFor("name"))}
           name="name"
           required
-          placeholder="Dr Layla Haddad"
+          placeholder={d.namePlaceholder}
           defaultValue={valueOr(state, "name", initial.name)}
         />
       </Field>
       <Field
         id="doctor-specialty"
-        label="Specialty (optional)"
+        label={d.specialtyOptional}
         error={errorFor("specialty")}
       >
         <Input
           {...fieldAria("doctor-specialty", errorFor("specialty"))}
           name="specialty"
-          placeholder="Orthodontist"
+          placeholder={d.specialtyPlaceholder}
           defaultValue={valueOr(state, "specialty", initial.specialty)}
         />
       </Field>
-      <Field
-        id="doctor-bio"
-        label="Short bio (optional)"
-        error={errorFor("bio")}
-      >
+      <Field id="doctor-bio" label={d.bioOptional} error={errorFor("bio")}>
         <Textarea
           {...fieldAria("doctor-bio", errorFor("bio"))}
           name="bio"
@@ -95,7 +92,9 @@ const DoctorForm = ({
           defaultValue={valueOr(state, "bio", initial.bio)}
         />
       </Field>
-      <SubmitButton pendingLabel="Saving…">{submitLabel}</SubmitButton>
+      <SubmitButton pendingLabel={t.dash.common.saving}>
+        {submitLabel}
+      </SubmitButton>
     </form>
   );
 };

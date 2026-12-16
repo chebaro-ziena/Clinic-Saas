@@ -13,7 +13,7 @@ import { can, type Permission } from "@/lib/auth/permissions";
 
 const LINKS: {
   href: NavLink["href"];
-  label: keyof Messages["nav"];
+  label: Exclude<keyof Messages["nav"], "label">;
   permission?: Permission;
 }[] = [
   { href: "/dashboard", label: "overview" },
@@ -66,7 +66,7 @@ export const DashboardNavServer = async () => {
   const links = LINKS.filter(
     ({ permission }) => !permission || can(member.role, permission),
   ).map(({ href, label }) => ({ href, label: t.nav[label] }));
-  return <DashboardNav links={links} />;
+  return <DashboardNav links={links} label={t.nav.label} />;
 };
 
 export const ClinicSwitcherServer = async () => {
@@ -95,11 +95,12 @@ export const BillingBanner = async () => {
   const member = await getActiveMembership(user.id);
   if (!member) return null;
   const access = await getBillingAccess(member.clinicId);
+  const { t } = await getMessages();
   const message =
     access.state === "past_due"
-      ? "Your last payment failed. Update your card to keep the clinic running."
+      ? t.dash.banner.pastDue
       : access.state === "trial" && access.daysLeft <= TRIAL_WARNING_DAYS
-        ? `Your free trial ends in ${access.daysLeft} day${access.daysLeft === 1 ? "" : "s"}.`
+        ? t.dash.banner.trialEnds(access.daysLeft)
         : null;
   if (!message) return null;
   return (
@@ -108,10 +109,12 @@ export const BillingBanner = async () => {
         <span>{message}</span>
         {can(member.role, "billing.manage") ? (
           <Link href="/dashboard/billing" className="font-medium underline">
-            Go to billing
+            {t.dash.banner.goToBilling}
           </Link>
         ) : (
-          <span className="text-muted-foreground">Ask the clinic owner.</span>
+          <span className="text-muted-foreground">
+            {t.dash.banner.askOwner}
+          </span>
         )}
       </div>
     </div>

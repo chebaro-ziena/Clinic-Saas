@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
+import { useEffect } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +46,9 @@ export const ServiceForm = ({
   submitLabel,
   onSuccess,
 }: ServiceFormProps) => {
-  const [state, formAction] = useActionState(action, idleState);
+  const [state, formAction] = useLocalizedActionState(action, idleState);
+  const { t } = useMessages();
+  const sv = t.dash.services;
   useActionToast(state);
   useEffect(() => {
     if (state.status === "success") onSuccess?.();
@@ -59,7 +62,11 @@ export const ServiceForm = ({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <Field id="service-name" label="Name" error={errorFor("name")}>
+      <Field
+        id="service-name"
+        label={t.dash.common.name}
+        error={errorFor("name")}
+      >
         <Input
           {...fieldAria("service-name", errorFor("name"))}
           name="name"
@@ -69,7 +76,7 @@ export const ServiceForm = ({
       </Field>
       <Field
         id="service-description"
-        label="Description (optional)"
+        label={sv.descriptionOptional}
         error={errorFor("description")}
       >
         <Textarea
@@ -82,7 +89,7 @@ export const ServiceForm = ({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id="service-duration"
-          label="Duration (minutes)"
+          label={sv.durationMinutes}
           error={errorFor("durationMinutes")}
         >
           <Input
@@ -100,7 +107,7 @@ export const ServiceForm = ({
             )}
           />
         </Field>
-        <Field id="service-price" label="Price" error={errorFor("price")}>
+        <Field id="service-price" label={sv.price} error={errorFor("price")}>
           <Input
             {...fieldAria("service-price", errorFor("price"))}
             name="price"
@@ -121,9 +128,11 @@ export const ServiceForm = ({
           value="on"
           defaultChecked={activeDefault}
         />
-        <Label htmlFor="service-active">Patients can book this service</Label>
+        <Label htmlFor="service-active">{sv.activeLabel}</Label>
       </div>
-      <SubmitButton pendingLabel="Saving…">{submitLabel}</SubmitButton>
+      <SubmitButton pendingLabel={t.dash.common.saving}>
+        {submitLabel}
+      </SubmitButton>
     </form>
   );
 };

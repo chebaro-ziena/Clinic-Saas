@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
+import { useState } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,12 @@ export const OnboardingForm = ({
   defaultDoctorName,
   appUrl,
 }: OnboardingFormProps) => {
-  const [state, formAction] = useActionState(createClinicAction, idleState);
+  const [state, formAction] = useLocalizedActionState(
+    createClinicAction,
+    idleState,
+  );
+  const { t } = useMessages();
+  const o = t.dash.onboarding;
   const [slug, setSlug] = useState(valueOr(state, "slug", ""));
   const [slugEdited, setSlugEdited] = useState(false);
   useActionToast(state);
@@ -28,7 +34,11 @@ export const OnboardingForm = ({
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
-      <Field id="clinicName" label="Clinic name" error={errorFor("clinicName")}>
+      <Field
+        id="clinicName"
+        label={o.clinicName}
+        error={errorFor("clinicName")}
+      >
         <Input
           {...fieldAria("clinicName", errorFor("clinicName"))}
           name="clinicName"
@@ -42,7 +52,7 @@ export const OnboardingForm = ({
 
       <Field
         id="slug"
-        label="Booking page address"
+        label={o.slug}
         error={errorFor("slug")}
         hint={`${appUrl}/c/${slug || "your-clinic"}`}
       >
@@ -58,7 +68,7 @@ export const OnboardingForm = ({
         />
       </Field>
 
-      <Field id="timezone" label="Timezone" error={errorFor("timezone")}>
+      <Field id="timezone" label={o.timezone} error={errorFor("timezone")}>
         <TimezoneSelect
           {...fieldAria("timezone", errorFor("timezone"))}
           name="timezone"
@@ -67,7 +77,7 @@ export const OnboardingForm = ({
       </Field>
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field id="phone" label="Phone (optional)" error={errorFor("phone")}>
+        <Field id="phone" label={o.phoneOptional} error={errorFor("phone")}>
           <Input
             {...fieldAria("phone", errorFor("phone"))}
             name="phone"
@@ -77,7 +87,7 @@ export const OnboardingForm = ({
         </Field>
         <Field
           id="address"
-          label="Address (optional)"
+          label={o.addressOptional}
           error={errorFor("address")}
         >
           <Input
@@ -91,7 +101,7 @@ export const OnboardingForm = ({
       <div className="grid gap-5 sm:grid-cols-2">
         <Field
           id="doctorName"
-          label="Your name (as shown to patients)"
+          label={o.doctorName}
           error={errorFor("doctorName")}
         >
           <Input
@@ -103,7 +113,7 @@ export const OnboardingForm = ({
         </Field>
         <Field
           id="specialty"
-          label="Specialty (optional)"
+          label={o.specialtyOptional}
           error={errorFor("specialty")}
         >
           <Input
@@ -114,7 +124,7 @@ export const OnboardingForm = ({
         </Field>
       </div>
 
-      <SubmitButton pendingLabel="Creating clinic…">Create clinic</SubmitButton>
+      <SubmitButton pendingLabel={o.pending}>{o.submit}</SubmitButton>
     </form>
   );
 };

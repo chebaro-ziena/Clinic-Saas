@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { PlusIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -23,41 +24,44 @@ import { requirePermission } from "@/lib/auth/guards";
 export default async function ServicesPage() {
   const member = await requirePermission("services.manage");
   const services = await listServices(member.clinicId);
+  const { t } = await getMessages();
+  const sv = t.dash.services;
 
   return (
     <>
       <PageHeader
-        title="Services"
-        description="What patients can book, how long it takes and what it costs."
+        title={sv.title}
+        description={sv.description}
         actions={
           <ServiceDialog
-            title="New service"
-            description="Patients pick a service when they book."
+            title={sv.newTitle}
+            description={sv.newDescription}
             trigger={
               <Button>
-                <PlusIcon /> Add service
+                <PlusIcon /> {sv.add}
               </Button>
             }
             action={createServiceAction}
-            submitLabel="Add service"
+            submitLabel={sv.add}
           />
         }
       />
       {services.length === 0 ? (
         <div className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
-          No services yet. Add your first one, e.g. &quot;Consultation, 30
-          min&quot;.
+          {sv.empty}
         </div>
       ) : (
         <div className="rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Service</TableHead>
-                <TableHead className="text-end">Duration</TableHead>
-                <TableHead className="text-end">Price</TableHead>
-                <TableHead>Bookable</TableHead>
-                <TableHead className="sr-only">Actions</TableHead>
+                <TableHead>{sv.service}</TableHead>
+                <TableHead className="text-end">{sv.duration}</TableHead>
+                <TableHead className="text-end">{sv.price}</TableHead>
+                <TableHead>{sv.bookable}</TableHead>
+                <TableHead className="sr-only">
+                  {t.dash.common.actions}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -82,11 +86,11 @@ export default async function ServicesPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
-                      {service.durationMinutes} min
+                      {t.dash.common.minutes(service.durationMinutes)}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
                       {service.priceCents === 0 ? (
-                        <Badge variant="secondary">Free</Badge>
+                        <Badge variant="secondary">{t.dash.common.free}</Badge>
                       ) : (
                         formatPrice(service.priceCents)
                       )}

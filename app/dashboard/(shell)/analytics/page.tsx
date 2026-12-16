@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -45,10 +46,12 @@ const BreakdownList = ({
   title,
   rows,
   names,
+  labels,
 }: {
   title: string;
   rows: Breakdown[];
   names: Record<string, string>;
+  labels: { none: string; removed: string };
 }) => (
   <Card>
     <CardHeader>
@@ -56,12 +59,12 @@ const BreakdownList = ({
     </CardHeader>
     <CardContent>
       {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No appointments yet.</p>
+        <p className="text-muted-foreground text-sm">{labels.none}</p>
       ) : (
         <ul className="flex flex-col divide-y text-sm">
           {rows.map((row) => (
             <li key={row.id} className="flex justify-between gap-4 py-2">
-              <span>{names[row.id] ?? "Removed"}</span>
+              <span>{names[row.id] ?? labels.removed}</span>
               <span className="text-muted-foreground tabular-nums">
                 {row.count} · {formatPrice(row.revenueCents)}
               </span>
@@ -80,6 +83,8 @@ export default async function AnalyticsPage({
   const range = parseRange((await searchParams).range);
   const timeZone = member.clinic.timezone;
   const dates = rangeDates(localToday(new Date(), timeZone), range);
+  const { locale, t } = await getMessages();
+  const an = t.dash.analytics;
   const metrics = await getClinicAnalytics(member.clinicId, {
     dates,
     timeZone,
@@ -88,10 +93,10 @@ export default async function AnalyticsPage({
   return (
     <>
       <PageHeader
-        title="Analytics"
-        description={`Last ${range} days, by your clinic's local time (${timeZone}).`}
+        title={an.title}
+        description={an.description(range, timeZone)}
         actions={
-          <nav className="flex gap-1" aria-label="Range">
+          <nav className="flex gap-1" aria-label={an.range}>
             {RANGES.map((days) => (
               <Link
                 key={days}
@@ -102,51 +107,53 @@ export default async function AnalyticsPage({
                   variant: days === range ? "default" : "outline",
                 })}
               >
-                {days} days
+                {an.days(days)}
               </Link>
             ))}
           </nav>
         }
       />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="Booked" value={String(metrics.booked)} />
-        <Stat label="Completed" value={String(metrics.byStatus.COMPLETED)} />
+        <Stat label={an.booked} value={String(metrics.booked)} />
+        <Stat label={an.completed} value={String(metrics.byStatus.COMPLETED)} />
         <Stat
-          label="No-show rate"
+          label={an.noShowRate}
           value={percent(metrics.noShowRate)}
-          hint="Of appointments with an outcome"
+          hint={an.noShowHint}
         />
         <Stat
-          label="Cancellation rate"
+          label={an.cancellationRate}
           value={percent(metrics.cancellationRate)}
         />
-        <Stat label="New patients" value={String(metrics.newPatients)} />
+        <Stat label={an.newPatients} value={String(metrics.newPatients)} />
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Appointments per day</CardTitle>
+          <CardTitle>{an.perDay}</CardTitle>
           <CardDescription>
-            Cancelled appointments are left out. Revenue from completed visits:{" "}
+            {an.perDayBody}{" "}
             <span className="tabular-nums">
               {formatPrice(metrics.revenueCents)}
             </span>{" "}
-            (current prices).
+            {an.currentPrices}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <DailyChart daily={metrics.daily} />
+          <DailyChart daily={metrics.daily} locale={locale} />
         </CardContent>
       </Card>
       <div className="grid gap-6 md:grid-cols-2">
         <BreakdownList
-          title="By service"
+          title={an.byService}
           rows={metrics.services}
           names={metrics.serviceNames}
+          labels={an}
         />
         <BreakdownList
-          title="By doctor"
+          title={an.byDoctor}
           rows={metrics.doctors}
           names={metrics.doctorNames}
+          labels={an}
         />
       </div>
     </>

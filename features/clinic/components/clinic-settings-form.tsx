@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
@@ -30,16 +30,19 @@ export const ClinicSettingsForm = ({
   clinic,
   appUrl,
 }: ClinicSettingsFormProps) => {
-  const [state, formAction] = useActionState(
+  const [state, formAction] = useLocalizedActionState(
     updateClinicSettingsAction,
     idleState,
   );
+  const { t } = useMessages();
+  const o = t.dash.onboarding;
+  const st = t.dash.settings;
   useActionToast(state);
   const errorFor = (field: string) => fieldError(state, field);
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
-      <Field id="name" label="Clinic name" error={errorFor("name")}>
+      <Field id="name" label={o.clinicName} error={errorFor("name")}>
         <Input
           {...fieldAria("name", errorFor("name"))}
           name="name"
@@ -49,9 +52,9 @@ export const ClinicSettingsForm = ({
       </Field>
       <Field
         id="slug"
-        label="Booking page address"
+        label={o.slug}
         error={errorFor("slug")}
-        hint={`${appUrl}/c/${clinic.slug}. Changing it breaks links you already shared.`}
+        hint={st.slugHint(`${appUrl}/c/${clinic.slug}`)}
       >
         <Input
           {...fieldAria("slug", errorFor("slug"))}
@@ -60,7 +63,7 @@ export const ClinicSettingsForm = ({
           defaultValue={valueOr(state, "slug", clinic.slug)}
         />
       </Field>
-      <Field id="timezone" label="Timezone" error={errorFor("timezone")}>
+      <Field id="timezone" label={o.timezone} error={errorFor("timezone")}>
         <TimezoneSelect
           {...fieldAria("timezone", errorFor("timezone"))}
           name="timezone"
@@ -68,7 +71,7 @@ export const ClinicSettingsForm = ({
         />
       </Field>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field id="phone" label="Phone" error={errorFor("phone")}>
+        <Field id="phone" label={t.dash.common.phone} error={errorFor("phone")}>
           <Input
             {...fieldAria("phone", errorFor("phone"))}
             name="phone"
@@ -76,7 +79,7 @@ export const ClinicSettingsForm = ({
             defaultValue={valueOr(state, "phone", clinic.phone)}
           />
         </Field>
-        <Field id="address" label="Address" error={errorFor("address")}>
+        <Field id="address" label={st.address} error={errorFor("address")}>
           <Input
             {...fieldAria("address", errorFor("address"))}
             name="address"
@@ -84,11 +87,7 @@ export const ClinicSettingsForm = ({
           />
         </Field>
       </div>
-      <Field
-        id="description"
-        label="About the clinic"
-        error={errorFor("description")}
-      >
+      <Field id="description" label={st.about} error={errorFor("description")}>
         <Textarea
           {...fieldAria("description", errorFor("description"))}
           name="description"
@@ -97,7 +96,7 @@ export const ClinicSettingsForm = ({
         />
       </Field>
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field id="website" label="Website" error={errorFor("website")}>
+        <Field id="website" label={st.website} error={errorFor("website")}>
           <Input
             {...fieldAria("website", errorFor("website"))}
             name="website"
@@ -108,9 +107,9 @@ export const ClinicSettingsForm = ({
         </Field>
         <Field
           id="languages"
-          label="Languages spoken"
+          label={st.languages}
           error={errorFor("languages")}
-          hint="Comma separated, e.g. ar, en, fr"
+          hint={st.languagesHint}
         >
           <Input
             {...fieldAria("languages", errorFor("languages"))}
@@ -124,7 +123,9 @@ export const ClinicSettingsForm = ({
         </Field>
       </div>
       <div>
-        <SubmitButton pendingLabel="Saving…">Save changes</SubmitButton>
+        <SubmitButton pendingLabel={t.dash.common.saving}>
+          {t.dash.common.save}
+        </SubmitButton>
       </div>
     </form>
   );

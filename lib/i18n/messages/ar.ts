@@ -1,4 +1,6 @@
+import { dashboardAr } from "./dashboard-ar";
 import type { Messages } from "./en";
+import { arErrorPatterns, arDashboardErrors } from "./errors-ar";
 
 export const ar: Messages = {
   meta: {
@@ -31,6 +33,7 @@ export const ar: Messages = {
     CANCELLED: "ملغى",
   },
   nav: {
+    label: "لوحة التحكم",
     overview: "نظرة عامة",
     appointments: "المواعيد",
     analytics: "الإحصاءات",
@@ -157,5 +160,8 @@ export const ar: Messages = {
     "Pick a different time.": "اختر وقتاً مختلفاً.",
     "This service can't be booked online anymore. Please call the clinic.":
       "لم يعد بالإمكان حجز هذه الخدمة عبر الإنترنت. يرجى الاتصال بالعيادة.",
+    ...arDashboardErrors,
   },
+  errorPatterns: arErrorPatterns,
+  dash: dashboardAr,
 };

@@ -1,14 +1,13 @@
 "use client";
 
+import { useNotify } from "@/hooks/use-action-toast";
+import { useMessages } from "@/lib/i18n/client";
 import { useTransition } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import type { ActionState } from "@/lib/actions/action-state";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { MembershipRole } from "@/lib/generated/prisma/enums";
 import {
   changeMemberRoleAction,
@@ -16,11 +15,6 @@ import {
   resendInvitationAction,
   revokeInvitationAction,
 } from "../actions";
-
-const notify = (state: ActionState) => {
-  if (state.status === "success") toast.success(state.message);
-  if (state.status === "error") toast.error(state.message);
-};
 
 const ROLES = Object.values(MembershipRole);
 
@@ -38,6 +32,9 @@ export const MemberActions = ({
   isSelf,
 }: MemberActionsProps) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
+  const tm = t.dash.team;
 
   const changeRole = (next: string) =>
     startTransition(async () =>
@@ -45,9 +42,7 @@ export const MemberActions = ({
     );
 
   const remove = () => {
-    const question = isSelf
-      ? "Leave this clinic? You lose access right away."
-      : `Remove ${name} from the team? They lose access right away. Their appointments are kept.`;
+    const question = isSelf ? tm.leaveConfirm : tm.removeConfirm(name);
     if (!window.confirm(question)) return;
     startTransition(async () => notify(await removeMemberAction(membershipId)));
   };
@@ -55,7 +50,7 @@ export const MemberActions = ({
   return (
     <div className="flex items-center justify-end gap-2">
       <NativeSelect
-        aria-label={`Role for ${name}`}
+        aria-label={tm.roleFor(name)}
         value={role}
         disabled={pending}
         onChange={(event) => changeRole(event.target.value)}
@@ -63,7 +58,7 @@ export const MemberActions = ({
       >
         {ROLES.map((option) => (
           <NativeSelectOption key={option} value={option}>
-            {ROLE_LABELS[option]}
+            {t.dash.roles[option]}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -72,9 +67,9 @@ export const MemberActions = ({
         size="sm"
         disabled={pending}
         onClick={remove}
-        aria-label={isSelf ? "Leave clinic" : `Remove ${name}`}
+        aria-label={isSelf ? tm.leaveClinic : t.dash.common.remove(name)}
       >
-        {isSelf ? "Leave" : "Remove"}
+        {isSelf ? tm.leave : tm.remove}
       </Button>
     </div>
   );
@@ -87,33 +82,36 @@ export const InvitationActions = ({
   email,
 }: InvitationActionsProps) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
+  const tm = t.dash.team;
   return (
     <div className="flex justify-end gap-1">
       <Button
         variant="outline"
         size="sm"
         disabled={pending}
-        aria-label={`Resend invite to ${email}`}
+        aria-label={tm.resendTo(email)}
         onClick={() =>
           startTransition(async () =>
             notify(await resendInvitationAction(invitationId)),
           )
         }
       >
-        Resend
+        {tm.resend}
       </Button>
       <Button
         variant="ghost"
         size="sm"
         disabled={pending}
-        aria-label={`Revoke invite to ${email}`}
+        aria-label={tm.revokeTo(email)}
         onClick={() =>
           startTransition(async () =>
             notify(await revokeInvitationAction(invitationId)),
           )
         }
       >
-        Revoke
+        {tm.revoke}
       </Button>
     </div>
   );

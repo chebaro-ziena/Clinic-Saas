@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -37,6 +38,8 @@ export default async function PatientPage({
   );
   const timeZone = member.clinic.timezone;
   const now = new Date();
+  const { locale, t } = await getMessages();
+  const pt = t.dash.patients;
   const counts = {
     total: appointments.length,
     completed: appointments.filter((item) => item.status === "COMPLETED")
@@ -54,26 +57,28 @@ export default async function PatientPage({
           className: "self-start",
         })}
       >
-        <ArrowLeftIcon className="rtl:rotate-180" /> Patients
+        <ArrowLeftIcon className="rtl:rotate-180" /> {pt.title}
       </Link>
       <PageHeader
         title={patient.name}
-        description={`Patient since ${formatDateInZone(patient.createdAt, timeZone)}`}
+        description={pt.since(
+          formatDateInZone(patient.createdAt, timeZone, locale),
+        )}
       />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Contact</CardTitle>
+            <CardTitle>{pt.contact}</CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Email</dt>
+              <dt className="text-muted-foreground">{t.dash.common.email}</dt>
               <dd>
                 <a href={`mailto:${patient.email}`} className="hover:underline">
                   {patient.email}
                 </a>
               </dd>
-              <dt className="text-muted-foreground">Phone</dt>
+              <dt className="text-muted-foreground">{t.dash.common.phone}</dt>
               <dd>
                 {patient.phone ? (
                   <a href={`tel:${patient.phone}`} className="hover:underline">
@@ -88,14 +93,14 @@ export default async function PatientPage({
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>History</CardTitle>
+            <CardTitle>{pt.history}</CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-3 gap-2 text-center">
               {[
-                ["Appointments", counts.total],
-                ["Completed", counts.completed],
-                ["No-shows", counts.noShow],
+                [pt.appointments, counts.total],
+                [pt.completed, counts.completed],
+                [pt.noShows, counts.noShow],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col">
                   <dd className="text-2xl font-semibold tabular-nums">
@@ -109,31 +114,33 @@ export default async function PatientPage({
         </Card>
       </div>
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-medium">Appointments</h2>
+        <h2 className="text-lg font-medium">{pt.appointments}</h2>
         {appointments.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No appointments yet.</p>
+          <p className="text-muted-foreground text-sm">{pt.noAppointments}</p>
         ) : (
           <div className="rounded-lg border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>Service</TableHead>
-                  <TableHead>Doctor</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="sr-only">Actions</TableHead>
+                  <TableHead>{pt.when}</TableHead>
+                  <TableHead>{pt.service}</TableHead>
+                  <TableHead>{pt.doctor}</TableHead>
+                  <TableHead>{pt.status}</TableHead>
+                  <TableHead className="sr-only">
+                    {t.dash.common.actions}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {appointments.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="tabular-nums">
-                      {formatInTimeZone(item.startsAt, timeZone)}
+                      {formatInTimeZone(item.startsAt, timeZone, locale)}
                     </TableCell>
                     <TableCell>{item.service.name}</TableCell>
                     <TableCell>{item.doctor.name}</TableCell>
                     <TableCell>
-                      <StatusBadge status={item.status} />
+                      <StatusBadge status={item.status} locale={locale} />
                     </TableCell>
                     <TableCell>
                       <StatusActions

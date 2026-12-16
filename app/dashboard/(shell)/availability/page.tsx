@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -26,6 +27,8 @@ export default async function AvailabilityPage({
   const member = await requireClinicMember();
   const { doctor: requested } = await searchParams;
   const { timezone } = member.clinic;
+  const { locale, t } = await getMessages();
+  const a = t.dash.availability;
   // Owners and staff edit any doctor; doctors only themselves.
   const doctors = (await listDoctors(member.clinicId)).filter((item) =>
     canManageSchedule(member, item.id),
@@ -36,12 +39,7 @@ export default async function AvailabilityPage({
     doctors[0];
 
   if (!doctor) {
-    return (
-      <PageHeader
-        title="Availability"
-        description="You don't have a doctor profile in this clinic, so there is no schedule to manage."
-      />
-    );
+    return <PageHeader title={a.title} description={a.noProfile} />;
   }
 
   const [schedule, timeOff] = await Promise.all([
@@ -52,11 +50,14 @@ export default async function AvailabilityPage({
   return (
     <>
       <PageHeader
-        title="Availability"
-        description={`${doctor.name}'s working hours and time off, in ${timezone}.`}
+        title={a.title}
+        description={a.description(doctor.name, timezone)}
       />
       {doctors.length > 1 && (
-        <nav aria-label="Doctors" className="flex flex-wrap gap-1">
+        <nav
+          aria-label={t.dash.common.doctors}
+          className="flex flex-wrap gap-1"
+        >
           {doctors.map((item) => (
             <Link
               key={item.id}
@@ -74,10 +75,8 @@ export default async function AvailabilityPage({
       )}
       <Card>
         <CardHeader>
-          <CardTitle>Weekly working hours</CardTitle>
-          <CardDescription>
-            Patients can only book inside these hours.
-          </CardDescription>
+          <CardTitle>{a.weekly}</CardTitle>
+          <CardDescription>{a.weeklyBody}</CardDescription>
         </CardHeader>
         <CardContent>
           <WeeklyScheduleEditor
@@ -89,10 +88,8 @@ export default async function AvailabilityPage({
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Time off</CardTitle>
-          <CardDescription>
-            Vacations, conferences, or any time you can&apos;t see patients.
-          </CardDescription>
+          <CardTitle>{a.timeOff}</CardTitle>
+          <CardDescription>{a.timeOffBody}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           <TimeOffForm
@@ -103,7 +100,10 @@ export default async function AvailabilityPage({
           {timeOff.length > 0 && (
             <ul className="divide-border flex flex-col divide-y rounded-lg border">
               {timeOff.map((entry) => {
-                const label = `${formatInTimeZone(entry.startsAt, timezone)} to ${formatInTimeZone(entry.endsAt, timezone)}`;
+                const label = a.range(
+                  formatInTimeZone(entry.startsAt, timezone, locale),
+                  formatInTimeZone(entry.endsAt, timezone, locale),
+                );
                 return (
                   <li
                     key={entry.id}

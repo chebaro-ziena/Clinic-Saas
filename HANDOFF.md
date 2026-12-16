@@ -8,7 +8,7 @@
 - **Phase:** 7 (part 2): analytics, i18n (Arabic RTL + English), SEO, Docker deploy
 - **Branch:** `phase-7-launch`, cut from `main` after part 1 (`phase-7-admin`) was merged
 - **Date:** 2026-12-16
-- **Status:** Ready for testing. Phase 7 is ticked in the roadmap. Arabic covers everything patients see; most dashboard pages are still English (see Known issues).
+- **Status:** Ready for testing. Phase 7 is ticked in the roadmap. Arabic covers patient pages and the whole dashboard. Emails and the super-admin area stay English by decision.
 
 ## Summary
 
@@ -28,7 +28,8 @@ Clinic owners and staff get an analytics page. Patients can use the site in Arab
   - A language switcher sits in the landing, sign-in, booking, portal, dashboard and admin headers.
   - `<html lang dir>` is set by a head script before first paint, since the root layout can't read cookies under Cache Components.
   - IBM Plex Sans Arabic is used for Arabic text.
-  - Translated: landing, sign-in, public booking (all steps, the form and its errors), the confirmation page, the portal (list, cancel, reschedule, and action results), status badges, dashboard nav, sign-out, and the shared error fallback.
+  - Translated: landing, sign-in, public booking (all steps, the form and its errors), the confirmation page, the portal, and the whole dashboard. That covers overview, appointments and calendar, new appointment, patients, doctors, services, availability, team, billing, settings, audit log, analytics, onboarding and team invites, plus the nav, billing banner, toasts and field errors.
+  - Client components read the language from a `LocaleProvider` filled by the dashboard layout, so they render in Arabic on the server, with no flash. Server action messages are translated on the client (`useLocalizedActionState`, `useActionToast`, `useNotify`), including templates such as "Invitation sent to …" (`arErrorPatterns`).
   - Dates use Arabic month and day names (`lib/scheduling/timezone.ts` formatters take a `locale`).
   - Layout direction: tables and spacing now use logical classes (`text-end`, `ms-`), and directional arrows flip in RTL.
 - **SEO**:
@@ -44,7 +45,7 @@ Clinic owners and staff get an analytics page. Patients can use the site in Arab
     - `app`: the app on `127.0.0.1:3000`, connecting as `clinic_app`.
     - `cron`: calls `POST /api/cron/reminders` at minute 5 of every hour.
   - `.gitattributes` keeps `*.sh` and the `Dockerfile` LF. README has a deploy section.
-- **Tests**: 119 unit tests (new: analytics metrics, locale negotiation, translation, Arabic date formatting, the analytics permission). 104 DB tests (new: `tests/db/analytics.test.ts`, which checks clinic isolation, deleted rows, the range and new patients). New e2e file: `e2e/i18n-seo.spec.ts`.
+- **Tests**: 121 unit tests (including the server message patterns) (new: analytics metrics, locale negotiation, translation, Arabic date formatting, the analytics permission). 104 DB tests (new: `tests/db/analytics.test.ts`, which checks clinic isolation, deleted rows, the range and new patients). New e2e file: `e2e/i18n-seo.spec.ts` (Arabic booking page, browser language, SEO tags, sitemap, and an owner using the dashboard in Arabic).
 
 ## How to test
 
@@ -53,6 +54,7 @@ Clinic owners and staff get an analytics page. Patients can use the site in Arab
 3. Manual:
    - Open a booking page `/c/<slug>` and click **العربية**. The page turns right to left, the text and dates are in Arabic, and the choice survives a reload. Submit the form empty: the errors are in Arabic. Book, then check the confirmation page and `/portal`.
    - Set the browser language to Arabic and open the site in a private window: it starts in Arabic.
+   - In the dashboard, switch to **العربية** and go through every page: the calendar, the service and doctor dialogs, working hours, the team, billing and the audit log. Save a form and trigger an error (for example, overlapping hours): the toasts and field errors are in Arabic. Emails you receive stay English.
    - As an owner or staff member, open **Analytics** and switch between 7, 30 and 90 days. As a doctor there's no link, and the URL redirects.
    - Open `/sitemap.xml` and `/robots.txt`, and view the source of a booking page (canonical link, `og:` tags, `application/ld+json`).
    - Deploy check: `docker build --target app --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3000 -t clinicsaas .` should succeed with no database. Then run the full stack with `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` (see README).
@@ -82,13 +84,13 @@ Clinic owners and staff get an analytics page. Patients can use the site in Arab
 
 ## Known issues / TODO
 
-- **Dashboard pages beyond the nav are still English**: appointments, patients, services, availability, team, billing, settings, audit, analytics, onboarding, invite and admin. The pattern is in place: move strings into `messages/en.ts` and `ar.ts`, then `await getMessages()`.
-- **Emails are English**, including booking confirmations and reminders. Reminders run from cron with no request, so they need a stored `Patient.locale` (migration) to know the patient's language.
-- Field validation inside dashboard forms isn't translated yet (only the public booking and portal actions call `translateState`).
+- **Emails stay English on purpose** (confirmations, reminders, invites). If that changes, reminders need a stored `Patient.locale`, since the cron job has no request.
+- The super-admin area (`/admin`) stays English; it is internal.
+- New server messages show in English until they're added to `lib/i18n/messages/errors-ar.ts`.
 - Times stay 24-hour Latin digits in Arabic, on purpose, so they match the booking slots.
 - Still open from earlier phases: audit log filters, cached admin stats, SMS reminders, patients can't edit their own profile, `window.confirm` should become AlertDialog, and Stripe disputes, refunds and Tax.
 
 ## Next phase
 
-- **Next:** "Later" items: payment at booking, video visits, custom domains, mobile app. First, finish the dashboard and email translation listed above.
-- **Start with:** after `phase-7-launch` is merged, branch `phase-8-<name>` from `main`. For emails, add `Patient.locale` (set at booking from `getLocale()`) and pass it to the templates and the reminders job.
+- **Next:** "Later" items: payment at booking, video visits, custom domains, mobile app.
+- **Start with:** after `phase-7-launch` is merged, branch `phase-8-<name>` from `main`.

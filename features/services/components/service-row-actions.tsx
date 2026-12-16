@@ -1,11 +1,11 @@
 "use client";
 
+import { useNotify } from "@/hooks/use-action-toast";
+import { useMessages } from "@/lib/i18n/client";
 import { PencilIcon, Trash2Icon } from "lucide-react";
 import { useTransition } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { ActionState } from "@/lib/actions/action-state";
 import {
   deleteServiceAction,
   setServiceActiveAction,
@@ -19,19 +19,16 @@ type ServiceRowActionsProps = {
   service: ServiceFormValues;
 };
 
-const notify = (state: ActionState) => {
-  if (state.status === "success") toast.success(state.message);
-  if (state.status === "error") toast.error(state.message);
-};
-
 export const ServiceActiveSwitch = ({
   serviceId,
   service,
 }: ServiceRowActionsProps) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
   return (
     <Switch
-      aria-label={`${service.name} bookable`}
+      aria-label={t.dash.services.bookableLabel(service.name)}
       checked={service.active}
       disabled={pending}
       onCheckedChange={(active) =>
@@ -48,37 +45,37 @@ export const ServiceRowActions = ({
   service,
 }: ServiceRowActionsProps) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
+  const sv = t.dash.services;
 
   const handleDelete = () => {
-    if (
-      !window.confirm(`Delete "${service.name}"? Past appointments are kept.`)
-    )
-      return;
+    if (!window.confirm(sv.deleteConfirm(service.name))) return;
     startTransition(async () => notify(await deleteServiceAction(serviceId)));
   };
 
   return (
     <div className="flex justify-end gap-1">
       <ServiceDialog
-        title="Edit service"
-        description="Changes apply to new bookings."
+        title={sv.editTitle}
+        description={sv.editDescription}
         trigger={
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Edit ${service.name}`}
+            aria-label={t.dash.common.edit(service.name)}
           >
             <PencilIcon />
           </Button>
         }
         action={updateServiceAction.bind(null, serviceId)}
         initial={service}
-        submitLabel="Save changes"
+        submitLabel={t.dash.common.save}
       />
       <Button
         variant="ghost"
         size="icon"
-        aria-label={`Delete ${service.name}`}
+        aria-label={t.dash.common.delete(service.name)}
         disabled={pending}
         onClick={handleDelete}
       >

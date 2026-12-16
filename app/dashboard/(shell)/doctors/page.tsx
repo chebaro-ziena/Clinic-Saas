@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
@@ -20,23 +21,25 @@ import { requirePermission } from "@/lib/auth/guards";
 export default async function DoctorsPage() {
   const member = await requirePermission("doctors.manage");
   const doctors = await listDoctorsWithStats(member.clinicId);
+  const { t } = await getMessages();
+  const d = t.dash.doctors;
 
   return (
     <>
       <PageHeader
-        title="Doctors"
-        description="Everyone patients can book. Invite a doctor from Team to give them their own login."
+        title={d.title}
+        description={d.description}
         actions={
           <DoctorDialog
-            title="New doctor"
-            description="Patients pick a doctor when they book. Set their hours on the Availability page."
+            title={d.newTitle}
+            description={d.newDescription}
             trigger={
               <Button>
-                <PlusIcon /> Add doctor
+                <PlusIcon /> {d.add}
               </Button>
             }
             action={createDoctorAction}
-            submitLabel="Add doctor"
+            submitLabel={d.add}
           />
         }
       />
@@ -44,10 +47,10 @@ export default async function DoctorsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Doctor</TableHead>
-              <TableHead>Login</TableHead>
-              <TableHead className="text-end">Upcoming</TableHead>
-              <TableHead className="sr-only">Actions</TableHead>
+              <TableHead>{d.doctor}</TableHead>
+              <TableHead>{d.login}</TableHead>
+              <TableHead className="text-end">{d.upcoming}</TableHead>
+              <TableHead className="sr-only">{t.dash.common.actions}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -67,7 +70,7 @@ export default async function DoctorsPage() {
                   {doctor.account ? (
                     <span className="text-sm">{doctor.account.email}</span>
                   ) : (
-                    <Badge variant="outline">No login</Badge>
+                    <Badge variant="outline">{d.noLogin}</Badge>
                   )}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
@@ -84,7 +87,7 @@ export default async function DoctorsPage() {
                       href={`/dashboard/availability?doctor=${doctor.id}`}
                       className="text-sm hover:underline"
                     >
-                      Hours
+                      {d.hours}
                     </Link>
                     <DoctorRowActions
                       doctorId={doctor.id}

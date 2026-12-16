@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
@@ -24,6 +25,8 @@ export default async function AppointmentsPage({
   const query = await searchParams;
   const timeZone = member.clinic.timezone;
   const now = new Date();
+  const { locale, t } = await getMessages();
+  const ap = t.dash.appointments;
   const calendar = resolveCalendar(
     { view: single(query.view), date: single(query.date) },
     timeZone,
@@ -43,21 +46,21 @@ export default async function AppointmentsPage({
   const last = calendar.dates[calendar.dates.length - 1] ?? calendar.date;
   const title =
     calendar.view === "day"
-      ? formatLocalDateLabel(calendar.date)
-      : `${formatLocalDateLabel(first)} – ${formatLocalDateLabel(last)}`;
+      ? formatLocalDateLabel(calendar.date, locale)
+      : `${formatLocalDateLabel(first, locale)} – ${formatLocalDateLabel(last, locale)}`;
 
   return (
     <>
       <PageHeader
-        title="Appointments"
-        description={`Times in ${timeZone}.`}
+        title={ap.title}
+        description={t.dash.common.timesIn(timeZone)}
         actions={
           can(member.role, "appointments.book") && (
             <Link
               href="/dashboard/appointments/new"
               className={buttonVariants()}
             >
-              <PlusIcon /> New appointment
+              <PlusIcon /> {ap.new}
             </Link>
           )
         }
@@ -67,14 +70,14 @@ export default async function AppointmentsPage({
           role="status"
           className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
         >
-          Appointment booked. The patient was emailed a confirmation.
+          {ap.booked}
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <Link
             href={calendarHref(calendar.view, calendar.previous, doctorId)}
-            aria-label={`Previous ${calendar.view}`}
+            aria-label={ap.previous[calendar.view]}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
             <ChevronLeftIcon className="rtl:rotate-180" />
@@ -83,21 +86,18 @@ export default async function AppointmentsPage({
             href={calendarHref(calendar.view, calendar.today, doctorId)}
             className={buttonVariants({ variant: "outline" })}
           >
-            Today
+            {ap.today}
           </Link>
           <Link
             href={calendarHref(calendar.view, calendar.next, doctorId)}
-            aria-label={`Next ${calendar.view}`}
+            aria-label={ap.next[calendar.view]}
             className={buttonVariants({ variant: "outline", size: "icon" })}
           >
             <ChevronRightIcon className="rtl:rotate-180" />
           </Link>
           <h2 className="ms-2 text-lg font-medium tabular-nums">{title}</h2>
         </div>
-        <nav
-          aria-label="Calendar view"
-          className="flex rounded-md border p-0.5"
-        >
+        <nav aria-label={ap.view} className="flex rounded-md border p-0.5">
           {(["day", "week"] as const).map((view) => (
             <Link
               key={view}
@@ -108,14 +108,17 @@ export default async function AppointmentsPage({
                 view === calendar.view && "bg-muted text-foreground",
               )}
             >
-              {view}
+              {ap.views[view]}
             </Link>
           ))}
         </nav>
       </div>
       {showDoctor && (
-        <nav aria-label="Doctors" className="flex flex-wrap gap-1">
-          {[{ id: undefined, name: "All doctors" }, ...doctors].map(
+        <nav
+          aria-label={t.dash.common.doctors}
+          className="flex flex-wrap gap-1"
+        >
+          {[{ id: undefined, name: ap.allDoctors }, ...doctors].map(
             (doctor) => {
               const active = doctor.id === doctorId;
               return (
@@ -129,7 +132,7 @@ export default async function AppointmentsPage({
                   })}
                 >
                   {doctor.id === member.doctorId
-                    ? `${doctor.name} (you)`
+                    ? ap.withYou(doctor.name)
                     : doctor.name}
                 </Link>
               );
@@ -144,6 +147,7 @@ export default async function AppointmentsPage({
           now={now}
           actor={member}
           showDoctor={showDoctor && !doctorId}
+          locale={locale}
         />
       ) : (
         <WeekGrid
@@ -154,6 +158,7 @@ export default async function AppointmentsPage({
           actor={member}
           doctorId={doctorId}
           showDoctor={showDoctor && !doctorId}
+          locale={locale}
         />
       )}
     </>

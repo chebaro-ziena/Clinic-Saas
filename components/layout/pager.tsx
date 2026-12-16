@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -9,15 +10,21 @@ type PagerProps = {
 };
 
 /** Previous/next links under a paginated list. Hidden when there is one page. */
-export const Pager = ({ page, pageCount, summary, hrefFor }: PagerProps) => {
+export const Pager = async ({
+  page,
+  pageCount,
+  summary,
+  hrefFor,
+}: PagerProps) => {
   if (pageCount <= 1) return null;
+  const { t } = await getMessages();
   return (
     <nav
-      aria-label="Pages"
+      aria-label={t.dash.common.pages}
       className="flex items-center justify-between gap-2 text-sm"
     >
       <span className="text-muted-foreground tabular-nums">
-        Page {page} of {pageCount} · {summary}
+        {t.dash.common.pageOf(page, pageCount)} · {summary}
       </span>
       <div className="flex gap-2">
         {page > 1 && (
@@ -25,7 +32,7 @@ export const Pager = ({ page, pageCount, summary, hrefFor }: PagerProps) => {
             href={hrefFor(page - 1)}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            Previous
+            {t.dash.common.previous}
           </Link>
         )}
         {page < pageCount && (
@@ -33,7 +40,7 @@ export const Pager = ({ page, pageCount, summary, hrefFor }: PagerProps) => {
             href={hrefFor(page + 1)}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            Next
+            {t.dash.common.next}
           </Link>
         )}
       </div>
