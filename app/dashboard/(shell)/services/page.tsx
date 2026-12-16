@@ -54,8 +54,8 @@ export default async function ServicesPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Service</TableHead>
-                <TableHead className="text-right">Duration</TableHead>
-                <TableHead className="text-right">Price</TableHead>
+                <TableHead className="text-end">Duration</TableHead>
+                <TableHead className="text-end">Price</TableHead>
                 <TableHead>Bookable</TableHead>
                 <TableHead className="sr-only">Actions</TableHead>
               </TableRow>
@@ -81,10 +81,10 @@ export default async function ServicesPage() {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {service.durationMinutes} min
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {service.priceCents === 0 ? (
                         <Badge variant="secondary">Free</Badge>
                       ) : (

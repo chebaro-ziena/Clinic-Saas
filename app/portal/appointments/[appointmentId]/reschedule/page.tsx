@@ -1,3 +1,5 @@
+import { getMessages } from "@/lib/i18n/server";
+import { translateMessage } from "@/lib/i18n/translate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -24,7 +26,9 @@ import {
 } from "@/lib/scheduling/timezone";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Reschedule appointment" };
+export const generateMetadata = async (): Promise<Metadata> => ({
+  title: (await getMessages()).t.meta.reschedule,
+});
 
 const single = (value: string | string[] | undefined) =>
   Array.isArray(value) ? value[0] : value;
@@ -45,12 +49,13 @@ export default async function ReschedulePage({
   if (!appointment) notFound();
 
   const { clinic, service, doctor } = appointment;
+  const { locale, t } = await getMessages();
   const timeZone = clinic.timezone;
   const now = new Date();
   const base = `/portal/appointments/${appointment.id}/reschedule`;
   const back = (
     <Link href="/portal" className={buttonVariants({ variant: "outline" })}>
-      Back to my appointments
+      {t.portal.back}
     </Link>
   );
 
@@ -60,7 +65,10 @@ export default async function ReschedulePage({
   if (!movable) {
     return (
       <>
-        <PageHeader title="Reschedule" description={TOO_LATE_MESSAGE} />
+        <PageHeader
+          title={t.portal.reschedule}
+          description={translateMessage(TOO_LATE_MESSAGE, locale)}
+        />
         <div>{back}</div>
       </>
     );
@@ -88,11 +96,16 @@ export default async function ReschedulePage({
   return (
     <>
       <PageHeader
-        title={`Reschedule ${service.name}`}
-        description={`Now: ${formatInTimeZone(appointment.startsAt, timeZone)} with ${doctor.name} at ${clinic.name}. Times are in ${timeZone}.`}
+        title={t.portal.rescheduleTitle(service.name)}
+        description={t.portal.rescheduleNow(
+          formatInTimeZone(appointment.startsAt, timeZone, locale),
+          doctor.name,
+          clinic.name,
+          timeZone,
+        )}
       />
 
-      <nav aria-label="Days">
+      <nav aria-label={t.booking.days}>
         <ul className="flex flex-wrap gap-2">
           {days.map((day) => (
             <li key={day}>
@@ -106,7 +119,7 @@ export default async function ReschedulePage({
                   }),
                 )}
               >
-                {formatLocalDateLabel(day)}
+                {formatLocalDateLabel(day, locale)}
               </Link>
             </li>
           ))}
@@ -115,13 +128,15 @@ export default async function ReschedulePage({
 
       {date && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-semibold">{formatLocalDateLabel(date)}</h2>
+          <h2 className="font-semibold">
+            {formatLocalDateLabel(date, locale)}
+          </h2>
           {slots.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              No free times on this day. Try another one.
+              {t.portal.noTimesDay}
             </p>
           ) : (
-            <ul className="flex flex-wrap gap-2" aria-label="Times">
+            <ul className="flex flex-wrap gap-2" aria-label={t.portal.times}>
               {slots.map((slot) => {
                 const iso = slot.toISOString();
                 return (
@@ -149,7 +164,12 @@ export default async function ReschedulePage({
           key={selected.toISOString()}
           appointmentId={appointment.id}
           startsAt={selected.toISOString()}
-          label={formatInTimeZone(selected, timeZone)}
+          labels={{
+            submit: t.portal.moveTo(
+              formatInTimeZone(selected, timeZone, locale),
+            ),
+            pending: t.portal.moving,
+          }}
         />
       )}
       <div>{back}</div>

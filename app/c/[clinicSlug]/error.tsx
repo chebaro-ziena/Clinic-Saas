@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useDocumentMessages } from "@/hooks/use-document-messages";
 import { ErrorFallback } from "@/components/feedback/error-fallback";
 
 export default function PublicBookingError({
@@ -10,14 +11,10 @@ export default function PublicBookingError({
   error: unknown;
   retry: () => void;
 }) {
+  const { t } = useDocumentMessages();
   useEffect(() => {
     console.error(error);
   }, [error]);
 
-  return (
-    <ErrorFallback
-      description="We couldn't load the booking page. Please try again."
-      onRetry={retry}
-    />
-  );
+  return <ErrorFallback description={t.booking.loadError} onRetry={retry} />;
 }

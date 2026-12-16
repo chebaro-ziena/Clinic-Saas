@@ -1,3 +1,4 @@
+import { LocaleSwitcherSlot } from "@/components/layout/locale-switcher-server";
 import Link from "next/link";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 
@@ -9,6 +10,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
           <Link href="/admin" className="font-semibold">
             ClinicSaas · Admin
           </Link>
+          <LocaleSwitcherSlot />
           <SignOutButton />
         </div>
       </header>

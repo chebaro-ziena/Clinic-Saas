@@ -48,7 +48,7 @@ export const DailyChart = ({ daily }: DailyChartProps) => {
         <summary className="text-muted-foreground cursor-pointer">
           Show as table
         </summary>
-        <table className="mt-2 w-full text-left tabular-nums">
+        <table className="mt-2 w-full text-start tabular-nums">
           <thead>
             <tr className="text-muted-foreground">
               <th className="font-normal">Day</th>

@@ -1,3 +1,6 @@
+import type { Locale } from "@/lib/i18n/config";
+import type { Messages } from "@/lib/i18n/messages/en";
+import { getMessages } from "@/lib/i18n/server";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -15,15 +18,26 @@ import { getSessionUser } from "@/lib/auth/guards";
 import { PATIENT_CHANGE_NOTICE_HOURS } from "@/lib/scheduling/patient-policy";
 import { formatInTimeZone } from "@/lib/scheduling/timezone";
 
-export const metadata: Metadata = { title: "My appointments" };
+export const generateMetadata = async (): Promise<Metadata> => ({
+  title: (await getMessages()).t.meta.portal,
+});
 
-const AppointmentRow = ({ item }: { item: PortalAppointment }) => {
-  const when = formatInTimeZone(item.startsAt, item.clinic.timezone);
+const AppointmentRow = ({
+  item,
+  locale,
+  t,
+}: {
+  item: PortalAppointment;
+  locale: Locale;
+  t: Messages;
+}) => {
+  const when = formatInTimeZone(item.startsAt, item.clinic.timezone, locale);
   return (
     <li className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 font-medium">
-          {item.service.name} <StatusBadge status={item.status} />
+          {item.service.name}{" "}
+          <StatusBadge status={item.status} locale={locale} />
         </div>
         <div className="text-sm">
           {when}{" "}
@@ -42,12 +56,18 @@ const AppointmentRow = ({ item }: { item: PortalAppointment }) => {
             href={`/portal/appointments/${item.id}/reschedule`}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            Reschedule
+            {t.portal.reschedule}
           </Link>
           <CancelAppointmentButton
             appointmentId={item.id}
             status={item.status}
-            label={`${item.service.name} on ${when}`}
+            labels={{
+              cancel: t.portal.cancel,
+              cancelling: t.portal.cancelling,
+              confirm: t.portal.cancelConfirm(
+                t.portal.cancelLabel(item.service.name, when),
+              ),
+            }}
           />
         </div>
       ) : (
@@ -55,7 +75,7 @@ const AppointmentRow = ({ item }: { item: PortalAppointment }) => {
           href={`/c/${item.clinic.slug}`}
           className={buttonVariants({ variant: "ghost", size: "sm" })}
         >
-          Book again
+          {t.portal.bookAgain}
         </Link>
       )}
     </li>
@@ -68,6 +88,7 @@ export default async function PortalPage({
   const user = await getSessionUser();
   if (!user?.email) redirect("/sign-in?callbackUrl=/portal");
   const { moved } = await searchParams;
+  const { locale, t } = await getMessages();
 
   await linkPatientRecords({ id: user.id, email: user.email });
   const items = await listPortalAppointments(user.id);
@@ -81,26 +102,28 @@ export default async function PortalPage({
   return (
     <>
       <PageHeader
-        title="My appointments"
-        description={`Appointments booked with ${user.email}. You can cancel or reschedule online until ${PATIENT_CHANGE_NOTICE_HOURS} hours before; after that, please call the clinic.`}
+        title={t.portal.title}
+        description={t.portal.description(
+          user.email,
+          PATIENT_CHANGE_NOTICE_HOURS,
+        )}
       />
       {moved && (
         <p role="status" className="bg-muted/40 rounded-lg border p-4 text-sm">
-          Your appointment was moved. We emailed you the new time.
+          {t.portal.moved}
         </p>
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-semibold">Upcoming</h2>
+        <h2 className="font-semibold">{t.portal.upcoming}</h2>
         {upcoming.length === 0 ? (
           <p className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">
-            No upcoming appointments. Appointments show up here when you book
-            with {user.email}.
+            {t.portal.noUpcoming(user.email)}
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
             {upcoming.map((item) => (
-              <AppointmentRow key={item.id} item={item} />
+              <AppointmentRow key={item.id} item={item} locale={locale} t={t} />
             ))}
           </ul>
         )}
@@ -108,10 +131,10 @@ export default async function PortalPage({
 
       {past.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="font-semibold">Past and cancelled</h2>
+          <h2 className="font-semibold">{t.portal.past}</h2>
           <ul className="flex flex-col gap-3">
             {past.map((item) => (
-              <AppointmentRow key={item.id} item={item} />
+              <AppointmentRow key={item.id} item={item} locale={locale} t={t} />
             ))}
           </ul>
         </section>

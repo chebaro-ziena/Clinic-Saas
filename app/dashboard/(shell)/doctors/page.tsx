@@ -46,7 +46,7 @@ export default async function DoctorsPage() {
             <TableRow>
               <TableHead>Doctor</TableHead>
               <TableHead>Login</TableHead>
-              <TableHead className="text-right">Upcoming</TableHead>
+              <TableHead className="text-end">Upcoming</TableHead>
               <TableHead className="sr-only">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -70,7 +70,7 @@ export default async function DoctorsPage() {
                     <Badge variant="outline">No login</Badge>
                   )}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="text-end tabular-nums">
                   <Link
                     href={`/dashboard/appointments?doctor=${doctor.id}`}
                     className="hover:underline"

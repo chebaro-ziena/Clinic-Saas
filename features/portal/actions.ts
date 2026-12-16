@@ -12,6 +12,8 @@ import {
   successState,
   type ActionState,
 } from "@/lib/actions/action-state";
+import { getLocale } from "@/lib/i18n/server";
+import { translateState } from "@/lib/i18n/translate";
 import { requireUser } from "@/lib/auth/guards";
 import { SlotUnavailableError } from "@/lib/db/errors";
 import { cancelSchema, rescheduleSchema } from "./schemas";
@@ -27,7 +29,7 @@ const requirePatient = async () => {
   return { id: user.id, email: user.email };
 };
 
-export const cancelAppointmentAction = async (
+const cancelAppointment = async (
   appointmentId: string,
   from: string,
 ): Promise<ActionState> => {
@@ -44,8 +46,7 @@ export const cancelAppointmentAction = async (
   return successState("Appointment cancelled. The clinic has been told.");
 };
 
-export const rescheduleAppointmentAction = async (
-  _previous: ActionState,
+const rescheduleAppointment = async (
   formData: FormData,
 ): Promise<ActionState> => {
   const user = await requirePatient();
@@ -71,3 +72,19 @@ export const rescheduleAppointmentAction = async (
   revalidatePath("/portal");
   redirect("/portal?moved=1");
 };
+
+/** Results are translated into the patient's language. */
+export const cancelAppointmentAction = async (
+  appointmentId: string,
+  from: string,
+): Promise<ActionState> =>
+  translateState(
+    await cancelAppointment(appointmentId, from),
+    await getLocale(),
+  );
+
+export const rescheduleAppointmentAction = async (
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> =>
+  translateState(await rescheduleAppointment(formData), await getLocale());

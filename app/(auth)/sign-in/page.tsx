@@ -1,3 +1,6 @@
+import { TextSkeleton } from "@/components/feedback/text-skeleton";
+import { LocaleSwitcherSlot } from "@/components/layout/locale-switcher-server";
+import { getMessages } from "@/lib/i18n/server";
 import { Suspense } from "react";
 import { signIn } from "@/lib/auth";
 import { FormSkeleton } from "@/components/feedback/form-skeleton";
@@ -28,6 +31,7 @@ const SignInForms = async ({
   const redirectTo = toSafeRedirect(callbackUrl);
   const hasGoogle = Boolean(process.env.AUTH_GOOGLE_ID);
   const hasEmail = Boolean(process.env.AUTH_RESEND_KEY);
+  const { t } = await getMessages();
 
   const signInWithGoogle = async () => {
     "use server";
@@ -41,10 +45,7 @@ const SignInForms = async ({
 
   if (!hasEmail && !hasGoogle) {
     return (
-      <p className="text-muted-foreground text-sm">
-        No sign-in provider configured. Set AUTH_GOOGLE_* or AUTH_RESEND_KEY in
-        .env.
-      </p>
+      <p className="text-muted-foreground text-sm">{t.signIn.noProvider}</p>
     );
   }
 
@@ -52,15 +53,15 @@ const SignInForms = async ({
     <>
       {hasEmail && (
         <form action={signInWithEmail} className="flex flex-col gap-2">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">{t.signIn.email}</Label>
           <Input id="email" name="email" type="email" required />
-          <Button type="submit">Send magic link</Button>
+          <Button type="submit">{t.signIn.magicLink}</Button>
         </form>
       )}
       {hasGoogle && (
         <form action={signInWithGoogle}>
           <Button type="submit" variant="outline" className="w-full">
-            Continue with Google
+            {t.signIn.google}
           </Button>
         </form>
       )}
@@ -68,13 +69,25 @@ const SignInForms = async ({
   );
 };
 
+const SignInHeading = async () => {
+  const { t } = await getMessages();
+  return (
+    <>
+      <CardTitle>{t.signIn.title}</CardTitle>
+      <CardDescription>{t.signIn.description}</CardDescription>
+    </>
+  );
+};
+
 export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
-    <main className="flex flex-1 items-center justify-center p-8">
+    <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+      <LocaleSwitcherSlot />
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Sign in</CardTitle>
-          <CardDescription>Access your clinic dashboard</CardDescription>
+          <Suspense fallback={<TextSkeleton />}>
+            <SignInHeading />
+          </Suspense>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <Suspense fallback={<FormSkeleton />}>
