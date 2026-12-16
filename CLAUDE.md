@@ -15,7 +15,7 @@ Multi-tenant SaaS: doctors subscribe, set up a clinic with services and availabi
 - Resend + React Email
 - Zod validation, Server Actions for mutations
 - date-fns v4 + `@date-fns/tz` for time handling
-- Vitest (unit), Playwright (e2e). Deploy target: Docker (app + Postgres on a VPS, decided in Phase 7)
+- Vitest (unit), Playwright (e2e). Deploy: Docker (`Dockerfile` standalone image + `docker-compose.prod.yml`: Postgres, migrate, app, hourly cron) on a VPS
 
 ## Commands
 
@@ -101,6 +101,9 @@ Every tenant-owned table has `clinicId`. `Clinic.details` is JSONB for flexible 
 19. **Appointment status** changes go through `checkTransition` (`features/appointments/status.ts`) and are optimistic: the client sends the status it saw (`from`), and the update only applies if it is still that status. CANCELLED is final (re-activating could double-book).
 20. **Cache Components**: anything reading the request (auth, cookies, DB per user) must run after `await connection()` (already done in `getSessionUser`) and under a Suspense boundary. Every route segment with dynamic data gets its own `loading.tsx` so client navigation is instant. A dev-log "uncached data … or a navigation" error means a segment is missing one.
 
+21. **i18n**: languages are `en` and `ar` (`lib/i18n/config.ts`), chosen by the `locale` cookie (language switcher, `setLocaleAction`) or `Accept-Language`. Server components get text from `await getMessages()` (`lib/i18n/server.ts`, reads the request: keep it under Suspense); client components get strings as props, or `useDocumentMessages()` when there is no server parent (error boundaries). Add every string to `messages/en.ts`; `ar.ts` is typed against it, so a missing key fails typecheck. Server messages stay English in code and are translated at the action boundary with `translateState` (add the English text to `ar.errors`). `<html lang dir>` is set by the head script in `app/layout.tsx`, because the root layout can't read cookies. Use logical classes (`ms-`, `pe-`, `text-start`, `start-`) and `rtl:rotate-180` on directional icons, never `ml-`/`left-`/`text-left`. Pass `locale` to the `lib/scheduling/timezone` formatters.
+22. **SEO**: `app/sitemap.ts` lists booking pages of clinics taking bookings (`listBookableClinics`) and is built per request, so `next build` needs no database. Private areas are disallowed in `app/robots.ts` and set `robots: { index: false }`.
+
 ## Agent skills
 
 Project skills live in `.claude/skills/` (tracked in `skills-lock.json`, installed with `pnpm dlx skills add <repo> -a claude-code`). Use them when relevant:
@@ -133,5 +136,5 @@ Project skills live in `.claude/skills/` (tracked in `skills-lock.json`, install
 - [x] Phase 4: Stripe subscriptions, trial, plan limits, gating
 - [x] Phase 5: Patient portal (cancel/reschedule), reminders (cron), optional SMS (SMS deferred)
 - [x] Phase 6: Multi-doctor clinics, staff invites, permissions
-- [ ] Phase 7: Super-admin, analytics, i18n (Arabic RTL + English), SEO, audit logs
+- [x] Phase 7: Super-admin, analytics, i18n (Arabic RTL + English), SEO, audit logs (i18n covers patient-facing pages; dashboard pages beyond the nav are still English)
 - Later: payment at booking, video visits, custom domains, mobile app

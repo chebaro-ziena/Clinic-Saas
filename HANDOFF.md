@@ -5,76 +5,90 @@
 
 ## Phase
 
-- **Phase:** 7 (part 1) - Super-admin and audit log viewer
-- **Branch:** `phase-7-admin`, cut from `phase-5-portal` (Phase 5 isn't merged into `main` yet; merge it first and this diff shrinks to Phase 7 only)
+- **Phase:** 7 (part 2): analytics, i18n (Arabic RTL + English), SEO, Docker deploy
+- **Branch:** `phase-7-launch`, cut from `main` after part 1 (`phase-7-admin`) was merged
 - **Date:** 2026-12-16
-- **Status:** Part 1 is ready for testing. i18n (Arabic RTL), SEO and the Docker deploy are still open, so Phase 7 stays unticked in the roadmap.
+- **Status:** Ready for testing. Phase 7 is ticked in the roadmap. Arabic covers everything patients see; most dashboard pages are still English (see Known issues).
 
 ## Summary
 
-The platform now has a super-admin area at `/admin`. It lists every clinic with its plan or trial state and usage, shows platform totals, and opens any clinic's team and audit log. It is read-only. Clinic owners get their own audit log in the dashboard: every change to their clinic's data, who made it, and when.
+Clinic owners and staff get an analytics page. Patients can use the site in Arabic (right to left) or English, picked from their browser language or a switcher. Public booking pages are ready for search engines (sitemap, robots, canonical links, Open Graph, schema.org data). The app ships as a Docker image with a production compose file: Postgres, migrations, the app, and the hourly reminders cron.
 
 ## What was built
 
-- **Super-admin** (`app/admin`, `features/admin/service.ts`):
-  - `requireAdmin` (`lib/auth/guards.ts`) reads `User.role` from the database on every request. Anyone who isn't `ADMIN` gets a 404, so the area doesn't reveal it exists.
-  - `/admin`: tiles for clinics, active clinics (trial or paid), users and appointments in the last 30 days, then a searchable (name or slug), paginated clinic list. Each row shows the billing state (`accessBadge`), doctors, team, patients and appointments in the last 30 days. Deleted clinics are included and marked.
-  - `/admin/clinics/[clinicId]`: billing and usage, the team with roles, and the clinic's audit log. The id is validated with `z.cuid()`.
-  - Every admin read goes through `withSystem`. There are no admin mutations.
-  - `pnpm admin:grant <email>` (`scripts/grant-admin.mjs`) makes a user who has signed in once an admin. `--revoke` sets them back to `PATIENT`.
-- **Audit log viewer** (`features/audit`):
-  - `/dashboard/audit` for owners (new permission `audit.view`, OWNER only), with an "Audit log" nav link.
-  - Read through `withTenant`, so RLS limits it to the owner's clinic. Uses the existing `(clinicId, createdAt DESC)` index; no new query pattern or index.
-  - Each entry shows the time in the clinic's timezone, the actor (or "System" for webhooks and the cron job), the action and table in plain words, the record's name, and an expandable list of changed fields. `updatedAt` is left out, and Stripe ids are hidden (`features/audit/format.ts`).
-- **Shared**: a `Pager` component and a `pageParam` helper in `components/layout/pager.tsx`.
-- **Tests**:
-  - 102 unit tests. New: `features/audit/format.test.ts` and `features/admin/format.test.ts`, plus an `audit.view` case in the permissions test.
-  - 103 DB tests. New: `tests/db/admin-audit.test.ts`. It covers the actor and order of entries, owners never seeing another clinic's entries, the admin reading one clinic at a time, and usage and billing counts.
-  - 14 e2e tests. New: `e2e/admin.spec.ts`. An owner reads their audit log and gets a 404 on `/admin`, and an admin searches for a clinic and opens it.
+- **Analytics** (`/dashboard/analytics`, `features/analytics`, new permission `analytics.view` for OWNER and STAFF):
+  - Ranges of 7, 30 or 90 days (`?range=`), computed in the clinic's timezone.
+  - Tiles for booked, completed, no-show rate (out of appointments with an outcome), cancellation rate, and new patients (first appointment ever falls in the range).
+  - Revenue from completed visits at current service prices, a daily bar chart (hover tooltips and a "Show as table" view), and breakdowns by service and by doctor.
+  - The aggregation is pure (`metrics.ts`, unit-tested). The reads use the existing `(clinicId, startsAt)` and `(clinicId, patientId, startsAt)` partial indexes, so there's no migration.
+- **i18n** (`lib/i18n`, rule 21 in CLAUDE.md):
+  - Supports `en` and `ar`. A saved `locale` cookie wins, then `Accept-Language` (q-values respected), then English.
+  - Typed dictionaries: `messages/en.ts` defines the shape and `ar.ts` must match it.
+  - Server messages are translated at the action boundary (`translateState`).
+  - A language switcher sits in the landing, sign-in, booking, portal, dashboard and admin headers.
+  - `<html lang dir>` is set by a head script before first paint, since the root layout can't read cookies under Cache Components.
+  - IBM Plex Sans Arabic is used for Arabic text.
+  - Translated: landing, sign-in, public booking (all steps, the form and its errors), the confirmation page, the portal (list, cancel, reschedule, and action results), status badges, dashboard nav, sign-out, and the shared error fallback.
+  - Dates use Arabic month and day names (`lib/scheduling/timezone.ts` formatters take a `locale`).
+  - Layout direction: tables and spacing now use logical classes (`text-end`, `ms-`), and directional arrows flip in RTL.
+- **SEO**:
+  - `app/sitemap.ts`: the landing page plus booking pages of clinics on a trial or a live plan. It's built per request, so the Docker build needs no DB.
+  - `app/robots.ts`: disallows `/dashboard`, `/portal`, `/admin`, `/invite`, `/api`, `/sign-in` and booking confirmations.
+  - Booking pages get a localized title and description, a canonical URL, Open Graph and Twitter tags, and `MedicalClinic` JSON-LD. Clinics that aren't taking bookings get `noindex`.
+  - Root `metadataBase` and the title template `%s · ClinicSaas`.
+- **Deploy**:
+  - `Dockerfile`: multi-stage, Next `output: "standalone"`, runs as a non-root user, with a healthcheck. It has a separate `migrate` target.
+  - `docker-compose.prod.yml` has four services:
+    - `db`: Postgres 17, no host port. On first start it creates the `clinic_app` login from `APP_DB_PASSWORD`.
+    - `migrate`: a one-shot `prisma migrate deploy` run as the owner.
+    - `app`: the app on `127.0.0.1:3000`, connecting as `clinic_app`.
+    - `cron`: calls `POST /api/cron/reminders` at minute 5 of every hour.
+  - `.gitattributes` keeps `*.sh` and the `Dockerfile` LF. README has a deploy section.
+- **Tests**: 119 unit tests (new: analytics metrics, locale negotiation, translation, Arabic date formatting, the analytics permission). 104 DB tests (new: `tests/db/analytics.test.ts`, which checks clinic isolation, deleted rows, the range and new patients). New e2e file: `e2e/i18n-seo.spec.ts`.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e` (102 unit, 103 DB, 14 e2e)
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e`
 3. Manual:
-   - As a clinic owner, open **Audit log** in the dashboard. Edit a service, then reload: the change is at the top with your name and the changed field.
-   - As staff or a doctor, there's no Audit log link, and `/dashboard/audit` redirects to the overview.
-   - Open `/admin` while signed in as a normal user: "Page not found".
-   - Run `pnpm admin:grant <your email>` and reload `/admin`. Search for a clinic, open it, and check the team, usage and audit log.
-   - `pnpm admin:grant <your email> --revoke` takes it away again.
+   - Open a booking page `/c/<slug>` and click **العربية**. The page turns right to left, the text and dates are in Arabic, and the choice survives a reload. Submit the form empty: the errors are in Arabic. Book, then check the confirmation page and `/portal`.
+   - Set the browser language to Arabic and open the site in a private window: it starts in Arabic.
+   - As an owner or staff member, open **Analytics** and switch between 7, 30 and 90 days. As a doctor there's no link, and the URL redirects.
+   - Open `/sitemap.xml` and `/robots.txt`, and view the source of a booking page (canonical link, `og:` tags, `application/ld+json`).
+   - Deploy check: `docker build --target app --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3000 -t clinicsaas .` should succeed with no database. Then run the full stack with `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` (see README).
 
 ## Environment variables
 
-| Name | Purpose                    | New this phase? |
-| ---- | -------------------------- | --------------- |
-| None | No new variables this part | No              |
+| Name                | Purpose                                                                                        | New this phase? |
+| ------------------- | ---------------------------------------------------------------------------------------------- | --------------- |
+| `POSTGRES_PASSWORD` | Production compose only: owner password, used by the migrate container                         | Yes             |
+| `APP_DB_PASSWORD`   | Production compose only: password of the `clinic_app` login; the compose builds `DATABASE_URL` | Yes             |
 
-`pnpm admin:grant` uses the existing `DATABASE_URL`.
+`NEXT_PUBLIC_APP_URL` is now also a Docker build arg (it is inlined at build time), and it is the base for the sitemap, canonical URLs and `metadataBase`.
 
 ## Database / migrations
 
-- No migrations. The audit viewer uses the existing `AuditLog (clinicId, createdAt DESC)` index. The admin usage counts filter by clinic id with the existing per-tenant partial indexes.
+- No migrations. Analytics uses the existing partial indexes.
+- Production init script `docker/postgres/prod-init/01-roles.sh` runs only when the volume is first created.
 
 ## Decisions & trade-offs
 
-- **The admin area is read-only.** Platform-level fixes (extending a trial, refunds) still go through Stripe or SQL, so nothing in `/admin` can change tenant data or skip the audit trail.
-- **The admin role lives on `User.role` and is checked in the database on every request**, not in the session or the proxy. Revoking takes effect on the next page load.
-- **404 instead of a redirect** for non-admins, so the admin URL doesn't reveal what it is.
-- **Audit log is owner-only.** It holds patients' personal data and every staff change. Staff and doctors already see what they need in their own pages.
-- **Offset pagination** (50 per page) is simple and fast enough at this size. Switch to keyset pagination on `(createdAt, id)` if a clinic's log reaches hundreds of thousands of rows.
+- **Language comes from a cookie, not the URL** (`/ar/...`). This kept every route, link and test as it was. The cost: search engines index booking pages in English (crawlers send no cookie), and there are no `hreflang` alternates. Move to locale segments if Arabic search traffic matters.
+- **The head script sets `dir`**, not the server, because under Cache Components the root layout is part of the static shell. Pages render the right text on the server, so the only flash possible is the direction without JavaScript.
+- **Server messages are translated by their English text** (`ar.errors`), so Zod schemas and services stay single-language and shared. Text that isn't listed shows in English rather than breaking.
+- **Revenue in analytics uses current service prices.** Appointments don't store the price paid yet. That changes with "payment at booking".
+- **Analytics are clinic-wide**, so doctors don't get them. A per-doctor view would need `canManageAppointment`-style scoping.
+- **The sitemap is dynamic** (`connection()`), not `"use cache"`: a cached sitemap would query the DB at build time.
 
 ## Known issues / TODO
 
-- **Still open for Phase 7:** i18n (Arabic RTL and English), SEO (metadata and sitemap for `/c/[slug]`), and the production `Dockerfile`, plus a compose file for app, Postgres and the hourly reminders cron.
-- The audit log has no filters yet (table, actor, date). A table filter needs an `AuditLog (clinicId, tableName, createdAt DESC)` index (rule 16).
-- The admin usage stats count on every page load. Cache them or move them to a materialized view if the platform grows.
-- From Phase 5: SMS reminders aren't built, patients can't edit their name or phone, and `window.confirm` is still used for cancel and remove (switch to AlertDialog).
-- Disputes, refunds and Stripe Tax are still open from Phase 4.
+- **Dashboard pages beyond the nav are still English**: appointments, patients, services, availability, team, billing, settings, audit, analytics, onboarding, invite and admin. The pattern is in place: move strings into `messages/en.ts` and `ar.ts`, then `await getMessages()`.
+- **Emails are English**, including booking confirmations and reminders. Reminders run from cron with no request, so they need a stored `Patient.locale` (migration) to know the patient's language.
+- Field validation inside dashboard forms isn't translated yet (only the public booking and portal actions call `translateState`).
+- Times stay 24-hour Latin digits in Arabic, on purpose, so they match the booking slots.
+- Still open from earlier phases: audit log filters, cached admin stats, SMS reminders, patients can't edit their own profile, `window.confirm` should become AlertDialog, and Stripe disputes, refunds and Tax.
 
 ## Next phase
 
-- **Next:** Phase 7 (part 2): i18n, SEO and the Docker deploy
-- **Start with:** after `phase-5-portal` and `phase-7-admin` are merged, branch `phase-7-deploy` (or `phase-7-i18n`) from `main`.
-  - `Dockerfile` (standalone Next output) and a `docker-compose.prod.yml` with app, Postgres 17, a migrate step (`MIGRATE_DATABASE_URL`) and an hourly cron container calling `/api/cron/reminders`.
-  - `generateMetadata` and `app/sitemap.ts` for public booking pages (active clinics only, through `withSystem`).
-  - i18n: locale routing or a cookie, with `dir="rtl"` for Arabic. Format dates in the clinic's timezone and the user's locale.
+- **Next:** "Later" items: payment at booking, video visits, custom domains, mobile app. First, finish the dashboard and email translation listed above.
+- **Start with:** after `phase-7-launch` is merged, branch `phase-8-<name>` from `main`. For emails, add `Patient.locale` (set at booking from `getLocale()`) and pass it to the templates and the reminders job.
