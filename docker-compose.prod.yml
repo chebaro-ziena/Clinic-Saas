@@ -1,0 +1,67 @@
+# Production stack for one VPS: Postgres 17, a one-shot migration, the app and
+# an hourly reminders cron. Put a TLS reverse proxy (Caddy, nginx) in front of
+# port 3000. Usage:
+#   cp .env.example .env.production   # fill in real values
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clinic
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: clinic_saas
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/prod-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinic -d clinic_saas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No published port: only the app and migrate containers reach it.
+
+  migrate:
+    build: { context: ., target: migrate }
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://clinic:${POSTGRES_PASSWORD}@db:5432/clinic_saas?schema=public
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: app
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?set NEXT_PUBLIC_APP_URL}
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgresql://clinic_app:${APP_DB_PASSWORD}@db:5432/clinic_saas?schema=public
+      AUTH_TRUST_HOST: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  cron:
+    image: alpine:3.21
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET}
+    # Hourly at minute 5. The secret is expanded when the crontab is written,
+    # because busybox crond doesn't pass the container env to jobs.
+    command:
+      - sh
+      - -c
+      - >-
+        apk add --no-cache curl >/dev/null &&
+        echo "5 * * * * curl -fsS -X POST -H 'Authorization: Bearer $$CRON_SECRET' http://app:3000/api/cron/reminders" > /etc/crontabs/root &&
+        crond -f -l 8
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
