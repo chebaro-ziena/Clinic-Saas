@@ -1,7 +1,9 @@
 "use client";
 
+import { useLocalizedActionState, useMessages } from "@/lib/i18n/client";
+import { translateMessage } from "@/lib/i18n/translate";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,13 +47,17 @@ export const WeeklyScheduleEditor = ({
   initialSchedule,
 }: WeeklyScheduleEditorProps) => {
   const [schedule, setSchedule] = useState(initialSchedule);
-  const [state, formAction] = useActionState(
+  const [state, formAction] = useLocalizedActionState(
     saveWeeklyScheduleAction,
     idleState,
   );
+  const { locale, t } = useMessages();
+  const a = t.dash.availability;
   useActionToast(state);
 
-  const problem = findScheduleProblem(schedule);
+  const englishProblem = findScheduleProblem(schedule);
+  const problem =
+    englishProblem === null ? null : translateMessage(englishProblem, locale);
 
   const updateDay = (weekday: Weekday, intervals: TimeInterval[]) =>
     setSchedule((current) => ({ ...current, [weekday]: intervals }));
@@ -81,7 +87,7 @@ export const WeeklyScheduleEditor = ({
         {DISPLAY_ORDER.map((weekday) => {
           const intervals = schedule[weekday];
           const open = intervals.length > 0;
-          const label = WEEKDAY_LABELS[weekday];
+          const label = t.dash.weekdays[weekday] ?? WEEKDAY_LABELS[weekday];
           return (
             <li
               key={weekday}
@@ -91,7 +97,7 @@ export const WeeklyScheduleEditor = ({
                 <Switch
                   id={`day-${weekday}`}
                   checked={open}
-                  aria-label={`${label} open`}
+                  aria-label={a.dayOpen(label)}
                   onCheckedChange={(checked) =>
                     updateDay(weekday, checked ? [DEFAULT_INTERVAL] : [])
                   }
@@ -105,13 +111,15 @@ export const WeeklyScheduleEditor = ({
               </div>
               <div className="flex flex-1 flex-col gap-2">
                 {!open && (
-                  <p className="text-muted-foreground pt-1.5 text-sm">Closed</p>
+                  <p className="text-muted-foreground pt-1.5 text-sm">
+                    {a.closed}
+                  </p>
                 )}
                 {intervals.map((interval, index) => (
                   <div key={index} className="flex items-center gap-2">
                     <Input
                       type="time"
-                      aria-label={`${label} start ${index + 1}`}
+                      aria-label={a.start(label, index + 1)}
                       className="w-32"
                       value={toInputTime(interval.startMinute)}
                       onChange={(event) =>
@@ -123,10 +131,12 @@ export const WeeklyScheduleEditor = ({
                         )
                       }
                     />
-                    <span className="text-muted-foreground text-sm">to</span>
+                    <span className="text-muted-foreground text-sm">
+                      {a.to}
+                    </span>
                     <Input
                       type="time"
-                      aria-label={`${label} end ${index + 1}`}
+                      aria-label={a.end(label, index + 1)}
                       className="w-32"
                       value={toInputTime(interval.endMinute)}
                       onChange={(event) =>
@@ -142,7 +152,7 @@ export const WeeklyScheduleEditor = ({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={`Remove ${label} hours ${index + 1}`}
+                      aria-label={a.removeHours(label, index + 1)}
                       onClick={() =>
                         updateDay(
                           weekday,
@@ -167,7 +177,7 @@ export const WeeklyScheduleEditor = ({
                       ])
                     }
                   >
-                    <PlusIcon /> Add hours
+                    <PlusIcon /> {a.addHours}
                   </Button>
                 )}
               </div>
@@ -181,8 +191,11 @@ export const WeeklyScheduleEditor = ({
         </p>
       )}
       <div>
-        <SubmitButton disabled={problem !== null} pendingLabel="Saving…">
-          Save working hours
+        <SubmitButton
+          disabled={problem !== null}
+          pendingLabel={t.dash.common.saving}
+        >
+          {a.saveHours}
         </SubmitButton>
       </div>
     </form>

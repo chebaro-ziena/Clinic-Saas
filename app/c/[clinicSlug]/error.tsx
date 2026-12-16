@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useDocumentMessages } from "@/hooks/use-document-messages";
+import { useMessages } from "@/lib/i18n/client";
 import { ErrorFallback } from "@/components/feedback/error-fallback";
 
 export default function PublicBookingError({
@@ -11,7 +11,7 @@ export default function PublicBookingError({
   error: unknown;
   retry: () => void;
 }) {
-  const { t } = useDocumentMessages();
+  const { t } = useMessages();
   useEffect(() => {
     console.error(error);
   }, [error]);

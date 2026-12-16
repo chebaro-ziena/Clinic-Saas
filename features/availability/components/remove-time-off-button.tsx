@@ -1,8 +1,9 @@
 "use client";
 
+import { useNotify } from "@/hooks/use-action-toast";
+import { useMessages } from "@/lib/i18n/client";
 import { Trash2Icon } from "lucide-react";
 import { useTransition } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { removeTimeOffAction } from "../actions";
 
@@ -14,17 +15,17 @@ export const RemoveTimeOffButton = ({
   label: string;
 }) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
   return (
     <Button
       variant="ghost"
       size="icon"
-      aria-label={`Remove time off ${label}`}
+      aria-label={t.dash.availability.removeTimeOff(label)}
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          const result = await removeTimeOffAction(timeOffId);
-          if (result.status === "success") toast.success(result.message);
-          if (result.status === "error") toast.error(result.message);
+          notify(await removeTimeOffAction(timeOffId));
         })
       }
     >

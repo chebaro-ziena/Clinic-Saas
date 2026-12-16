@@ -1,3 +1,5 @@
+import type { Locale } from "@/lib/i18n/config";
+import { messagesFor } from "@/lib/i18n/translate";
 import Link from "next/link";
 import { groupByLocalDate } from "@/lib/scheduling/calendar";
 import {
@@ -22,6 +24,7 @@ type CalendarProps = {
   appointments: AppointmentListItem[];
   timeZone: string;
   now: Date;
+  locale: Locale;
 };
 
 const timeRange = (item: AppointmentListItem, timeZone: string) =>
@@ -34,17 +37,19 @@ export const DayAgenda = ({
   now,
   actor,
   showDoctor,
+  locale,
 }: Omit<CalendarProps, "calendar" | "doctorId">) => {
+  const t = messagesFor(locale).dash.appointments;
   if (appointments.length === 0) {
     return (
       <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
-        No appointments on this day.
+        {t.noneToday}
       </p>
     );
   }
   return (
     <ol
-      aria-label="Appointments"
+      aria-label={t.list}
       className="flex flex-col divide-y rounded-lg border"
     >
       {appointments.map((item) => (
@@ -67,7 +72,7 @@ export const DayAgenda = ({
                 >
                   {item.patient.name}
                 </Link>
-                <StatusBadge status={item.status} />
+                <StatusBadge status={item.status} locale={locale} />
               </div>
               <span className="text-muted-foreground">
                 {item.service.name}
@@ -104,6 +109,7 @@ export const WeekGrid = ({
   timeZone,
   doctorId,
   showDoctor,
+  locale,
 }: CalendarProps) => {
   const byDate = groupByLocalDate(appointments, calendar.dates, timeZone);
   return (
@@ -114,7 +120,7 @@ export const WeekGrid = ({
         return (
           <section
             key={date}
-            aria-label={formatLocalDateLabel(date)}
+            aria-label={formatLocalDateLabel(date, locale)}
             className={cn(
               "flex min-h-32 flex-col gap-2 rounded-lg border p-2",
               isToday && "border-primary",
@@ -124,7 +130,7 @@ export const WeekGrid = ({
               href={calendarHref("day", date, doctorId)}
               className="flex items-baseline justify-between text-sm font-medium hover:underline"
             >
-              {formatLocalDateLabel(date)}
+              {formatLocalDateLabel(date, locale)}
               {items.length > 0 && (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {items.filter((item) => item.status !== "CANCELLED").length}

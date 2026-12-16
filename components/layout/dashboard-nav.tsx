@@ -6,10 +6,16 @@ import { cn } from "@/lib/utils";
 
 export type NavLink = { href: string; label: string };
 
-export const DashboardNav = ({ links }: { links: NavLink[] }) => {
+export const DashboardNav = ({
+  links,
+  label,
+}: {
+  links: NavLink[];
+  label: string;
+}) => {
   const pathname = usePathname();
   return (
-    <nav aria-label="Dashboard" className="flex gap-1 overflow-x-auto">
+    <nav aria-label={label} className="flex gap-1 overflow-x-auto">
       {links.map(({ href, label }) => {
         const active =
           href === "/dashboard" ? pathname === href : pathname.startsWith(href);

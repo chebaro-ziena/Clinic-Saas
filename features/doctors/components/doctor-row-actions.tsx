@@ -1,8 +1,9 @@
 "use client";
 
+import { useNotify } from "@/hooks/use-action-toast";
+import { useMessages } from "@/lib/i18n/client";
 import { PencilIcon, Trash2Icon } from "lucide-react";
 import { useTransition } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { removeDoctorAction, updateDoctorAction } from "../actions";
 import { DoctorDialog, type DoctorFormValues } from "./doctor-dialog";
@@ -17,44 +18,41 @@ export const DoctorRowActions = ({
   doctor,
 }: DoctorRowActionsProps) => {
   const [pending, startTransition] = useTransition();
+  const notify = useNotify();
+  const { t } = useMessages();
+  const d = t.dash.doctors;
 
   const handleRemove = () => {
-    if (
-      !window.confirm(
-        `Remove ${doctor.name}? Patients can no longer book them. Past appointments are kept.`,
-      )
-    ) {
+    if (!window.confirm(d.removeConfirm(doctor.name))) {
       return;
     }
     startTransition(async () => {
-      const state = await removeDoctorAction(doctorId);
-      if (state.status === "success") toast.success(state.message);
-      if (state.status === "error") toast.error(state.message);
+      notify(await removeDoctorAction(doctorId));
     });
   };
 
   return (
     <div className="flex justify-end gap-1">
       <DoctorDialog
-        title="Edit doctor"
-        description="Shown to patients on your booking page."
+        title={d.editTitle}
+        description={d.editDescription}
         trigger={
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Edit ${doctor.name}`}
+            aria-label={t.dash.common.edit(doctor.name)}
           >
             <PencilIcon />
           </Button>
         }
         action={updateDoctorAction.bind(null, doctorId)}
         initial={doctor}
-        submitLabel="Save changes"
+        submitLabel={t.dash.common.save}
       />
       <Button
         variant="ghost"
         size="icon"
-        aria-label={`Remove ${doctor.name}`}
+        aria-label={t.dash.common.remove(doctor.name)}
         disabled={pending}
         onClick={handleRemove}
       >

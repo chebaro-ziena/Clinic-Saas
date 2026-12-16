@@ -1,6 +1,6 @@
 "use client";
 
-import { useDocumentMessages } from "@/hooks/use-document-messages";
+import { useMessages } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 
 type ErrorFallbackProps = {
@@ -15,7 +15,7 @@ export const ErrorFallback = ({
   description,
   onRetry,
 }: ErrorFallbackProps) => {
-  const { t } = useDocumentMessages();
+  const { t } = useMessages();
   return (
     <div
       role="alert"

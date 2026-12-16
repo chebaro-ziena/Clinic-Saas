@@ -1,6 +1,15 @@
 import type { AppointmentStatus } from "@/lib/generated/prisma/enums";
 
+import { dashboardEn } from "./dashboard-en";
+
+/** A server message built from a template, matched by pattern. */
+export type MessagePattern = {
+  pattern: RegExp;
+  translate: (match: RegExpMatchArray) => string;
+};
+
 const errors: Record<string, string> = {};
+const errorPatterns: MessagePattern[] = [];
 
 /**
  * English UI text, and the shape every other language must match
@@ -37,6 +46,7 @@ export const en = {
     CANCELLED: "Cancelled",
   } satisfies Record<AppointmentStatus, string>,
   nav: {
+    label: "Dashboard",
     overview: "Overview",
     appointments: "Appointments",
     analytics: "Analytics",
@@ -136,6 +146,8 @@ export const en = {
    * not listed is shown as is.
    */
   errors,
+  errorPatterns,
+  dash: dashboardEn,
 };
 
 export type Messages = typeof en;

@@ -1,3 +1,5 @@
+import { PageSkeleton } from "@/components/feedback/page-skeleton";
+import { LocaleProviderServer } from "@/lib/i18n/provider-server";
 import { LocaleSwitcherSlot } from "@/components/layout/locale-switcher-server";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -38,7 +40,10 @@ export default function DashboardShellLayout({
         <BillingBanner />
       </Suspense>
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">
-        {children}
+        {/* Client forms read the language from this provider. */}
+        <Suspense fallback={<PageSkeleton />}>
+          <LocaleProviderServer>{children}</LocaleProviderServer>
+        </Suspense>
       </main>
     </div>
   );

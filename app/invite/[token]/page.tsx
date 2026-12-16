@@ -1,3 +1,6 @@
+import { connection } from "next/server";
+import { LocaleProvider } from "@/lib/i18n/client";
+import { getMessages } from "@/lib/i18n/server";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -14,18 +17,11 @@ import { AcceptInviteButton } from "@/features/team/components/accept-invite-but
 import { inviteTokenSchema } from "@/features/team/schemas";
 import { getInvitationPreview } from "@/features/team/service";
 import { getSessionUser } from "@/lib/auth/guards";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
 
-export const metadata: Metadata = {
-  title: "Team invitation",
-  robots: { index: false },
-};
-
-const DEAD_INVITE: Record<string, string> = {
-  expired: "This invitation has expired. Ask the clinic for a new one.",
-  revoked: "This invitation was revoked.",
-  accepted: "This invitation was already used.",
-  not_found: "This invitation link is not valid.",
+export const generateMetadata = async (): Promise<Metadata> => {
+  await connection();
+  const { t } = await getMessages();
+  return { title: t.dash.invite.title, robots: { index: false } };
 };
 
 const InviteDetails = async ({
@@ -40,13 +36,21 @@ const InviteDetails = async ({
   const preview = parsed.success
     ? await getInvitationPreview(parsed.data)
     : { status: "not_found" as const };
+  const { locale, t } = await getMessages();
+  const iv = t.dash.invite;
+  const deadInvite: Record<string, string> = {
+    expired: iv.expired,
+    revoked: iv.revoked,
+    accepted: iv.accepted,
+    not_found: iv.notFound,
+  };
 
   if (preview.status !== "valid" || !preview.role || !preview.email) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Invitation unavailable</CardTitle>
-          <CardDescription>{DEAD_INVITE[preview.status]}</CardDescription>
+          <CardTitle>{iv.unavailable}</CardTitle>
+          <CardDescription>{deadInvite[preview.status]}</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -59,26 +63,27 @@ const InviteDetails = async ({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Join {preview.clinicName}</CardTitle>
+        <CardTitle>{iv.join(preview.clinicName ?? "")}</CardTitle>
         <CardDescription>
-          You were invited as <strong>{ROLE_LABELS[preview.role]}</strong> using{" "}
-          {preview.email}.
+          {iv.invitedAs} <strong>{t.dash.roles[preview.role]}</strong>{" "}
+          {iv.using(preview.email)}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {!user && (
           <Link href={signInHref} className={buttonVariants()}>
-            Sign in as {preview.email} to accept
+            {iv.signInToAccept(preview.email)}
           </Link>
         )}
         {user && wrongAccount && (
           <p className="text-sm">
-            You are signed in as {user.email}. This invitation is for{" "}
-            {preview.email}. Sign out and sign in with that address.
+            {iv.wrongAccount(user.email ?? "", preview.email)}
           </p>
         )}
         {user && !wrongAccount && parsed.success && (
-          <AcceptInviteButton token={parsed.data} />
+          <LocaleProvider locale={locale}>
+            <AcceptInviteButton token={parsed.data} />
+          </LocaleProvider>
         )}
       </CardContent>
     </Card>

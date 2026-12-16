@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/layout/page-header";
 import { staffBookAppointmentAction } from "@/features/appointments/actions";
 import { BookingFlow } from "@/features/booking/components/booking-flow";
@@ -13,19 +14,18 @@ export default async function NewAppointmentPage({
   const member = await requirePermission("appointments.book");
   const query = await searchParams;
   const clinic = await getPublicClinic(member.clinic.slug);
+  const { t } = await getMessages();
+  const ap = t.dash.appointments;
 
   return (
     <>
-      <PageHeader
-        title="New appointment"
-        description="Book for a patient who called or walked in. The same free times as online booking apply."
-      />
+      <PageHeader title={ap.new} description={ap.newDescription} />
       {clinic ? (
         <BookingFlow
           clinic={clinic}
           basePath="/dashboard/appointments/new"
           action={staffBookAppointmentAction}
-          detailsTitle="Patient details"
+          detailsTitle={ap.patientDetails}
           selection={{
             service: single(query.service),
             doctor: single(query.doctor),
@@ -34,9 +34,7 @@ export default async function NewAppointmentPage({
           }}
         />
       ) : (
-        <p className="text-muted-foreground text-sm">
-          Your clinic has no doctor profile yet.
-        </p>
+        <p className="text-muted-foreground text-sm">{ap.noDoctor}</p>
       )}
     </>
   );

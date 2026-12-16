@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n/server";
 import { SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
@@ -39,40 +40,37 @@ export default async function PatientsPage({
     query,
     page,
   });
+  const { locale, t } = await getMessages();
+  const pt = t.dash.patients;
 
   return (
     <>
-      <PageHeader
-        title="Patients"
-        description="Everyone who booked with your clinic."
-      />
+      <PageHeader title={pt.title} description={pt.description} />
       <form role="search" className="flex max-w-md gap-2">
         <Input
           name="q"
           type="search"
           defaultValue={query}
-          placeholder="Name, email or phone"
-          aria-label="Search patients"
+          placeholder={pt.searchPlaceholder}
+          aria-label={pt.searchLabel}
         />
         <Button type="submit" variant="outline">
-          <SearchIcon /> Search
+          <SearchIcon /> {pt.search}
         </Button>
       </form>
       {items.length === 0 ? (
         <p className="text-muted-foreground rounded-lg border border-dashed p-10 text-center text-sm">
-          {query
-            ? `No patients match "${query}".`
-            : "No patients yet. They appear here after their first booking."}
+          {query ? pt.noMatch(query) : pt.empty}
         </p>
       ) : (
         <div className="rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead className="text-end">Appointments</TableHead>
-                <TableHead>Latest appointment</TableHead>
+                <TableHead>{t.dash.common.name}</TableHead>
+                <TableHead>{pt.contact}</TableHead>
+                <TableHead className="text-end">{pt.appointments}</TableHead>
+                <TableHead>{pt.latest}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -100,6 +98,7 @@ export default async function PatientsPage({
                       ? formatInTimeZone(
                           patient.latestAppointmentAt,
                           member.clinic.timezone,
+                          locale,
                         )
                       : "—"}
                   </TableCell>
@@ -111,11 +110,11 @@ export default async function PatientsPage({
       )}
       {pageCount > 1 && (
         <nav
-          aria-label="Pages"
+          aria-label={t.dash.common.pages}
           className="flex items-center justify-between gap-2 text-sm"
         >
           <span className="text-muted-foreground tabular-nums">
-            Page {page} of {pageCount} · {total} patients
+            {t.dash.common.pageOf(page, pageCount)} · {pt.total(total)}
           </span>
           <div className="flex gap-2">
             {page > 1 && (
@@ -123,7 +122,7 @@ export default async function PatientsPage({
                 href={pageHref(query, page - 1)}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                Previous
+                {t.dash.common.previous}
               </Link>
             )}
             {page < pageCount && (
@@ -131,7 +130,7 @@ export default async function PatientsPage({
                 href={pageHref(query, page + 1)}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                Next
+                {t.dash.common.next}
               </Link>
             )}
           </div>

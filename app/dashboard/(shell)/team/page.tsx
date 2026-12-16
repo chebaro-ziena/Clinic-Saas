@@ -1,4 +1,5 @@
-import { format } from "date-fns";
+import { getMessages } from "@/lib/i18n/server";
+import { formatDateInZone } from "@/lib/scheduling/timezone";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,28 +24,23 @@ import {
 } from "@/features/team/components/member-actions";
 import { listOpenInvitations, listTeam } from "@/features/team/service";
 import { requirePermission } from "@/lib/auth/guards";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
 
 export default async function TeamPage() {
   const member = await requirePermission("team.manage");
   const team = await listTeam(member.clinicId);
   const invitations = await listOpenInvitations(member.clinicId);
   const now = new Date();
+  const { locale, t } = await getMessages();
+  const tm = t.dash.team;
 
   return (
     <>
-      <PageHeader
-        title="Team"
-        description="Who can sign in to this clinic and what they can do."
-      />
+      <PageHeader title={tm.title} description={tm.description} />
 
       <Card>
         <CardHeader>
-          <CardTitle>Invite someone</CardTitle>
-          <CardDescription>
-            They get an email with a link that works for 7 days. Doctors get
-            their own profile and calendar.
-          </CardDescription>
+          <CardTitle>{tm.invite}</CardTitle>
+          <CardDescription>{tm.inviteBody}</CardDescription>
         </CardHeader>
         <CardContent>
           <InviteForm />
@@ -52,13 +48,13 @@ export default async function TeamPage() {
       </Card>
 
       <section className="flex flex-col gap-2">
-        <h2 className="font-semibold">Members</h2>
+        <h2 className="font-semibold">{tm.members}</h2>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Joined</TableHead>
-              <TableHead className="text-end">Role</TableHead>
+              <TableHead>{t.dash.common.name}</TableHead>
+              <TableHead>{tm.joined}</TableHead>
+              <TableHead className="text-end">{t.dash.common.role}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -71,7 +67,10 @@ export default async function TeamPage() {
                     <div className="font-medium">
                       {label}
                       {isSelf && (
-                        <span className="text-muted-foreground"> (you)</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          {t.dash.common.you}
+                        </span>
                       )}
                     </div>
                     {person.name && (
@@ -80,7 +79,13 @@ export default async function TeamPage() {
                       </div>
                     )}
                   </TableCell>
-                  <TableCell>{format(person.joinedAt, "d MMM yyyy")}</TableCell>
+                  <TableCell>
+                    {formatDateInZone(
+                      person.joinedAt,
+                      member.clinic.timezone,
+                      locale,
+                    )}
+                  </TableCell>
                   <TableCell>
                     <MemberActions
                       membershipId={person.membershipId}
@@ -98,26 +103,32 @@ export default async function TeamPage() {
 
       {invitations.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-semibold">Pending invitations</h2>
+          <h2 className="font-semibold">{tm.pending}</h2>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead className="text-end">Actions</TableHead>
+                <TableHead>{t.dash.common.email}</TableHead>
+                <TableHead>{t.dash.common.role}</TableHead>
+                <TableHead>{tm.expires}</TableHead>
+                <TableHead className="text-end">
+                  {t.dash.common.actions}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {invitations.map((invite) => (
                 <TableRow key={invite.id}>
                   <TableCell className="font-medium">{invite.email}</TableCell>
-                  <TableCell>{ROLE_LABELS[invite.role]}</TableCell>
+                  <TableCell>{t.dash.roles[invite.role]}</TableCell>
                   <TableCell>
                     {invite.expiresAt <= now ? (
-                      <Badge variant="outline">Expired</Badge>
+                      <Badge variant="outline">{tm.expired}</Badge>
                     ) : (
-                      format(invite.expiresAt, "d MMM yyyy")
+                      formatDateInZone(
+                        invite.expiresAt,
+                        member.clinic.timezone,
+                        locale,
+                      )
                     )}
                   </TableCell>
                   <TableCell>

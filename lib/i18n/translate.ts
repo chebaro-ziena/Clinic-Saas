@@ -8,8 +8,16 @@ const MESSAGES: Record<Locale, Messages> = { en, ar };
 export const messagesFor = (locale: Locale): Messages => MESSAGES[locale];
 
 /** A server message in `locale`, by its English text; unknown text is kept. */
-export const translateMessage = (message: string, locale: Locale): string =>
-  MESSAGES[locale].errors[message] ?? message;
+export const translateMessage = (message: string, locale: Locale): string => {
+  const { errors, errorPatterns } = MESSAGES[locale];
+  const exact = errors[message];
+  if (exact !== undefined) return exact;
+  for (const { pattern, translate } of errorPatterns) {
+    const match = message.match(pattern);
+    if (match) return translate(match);
+  }
+  return message;
+};
 
 const translateFieldErrors = (
   fieldErrors: FieldErrors,

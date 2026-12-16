@@ -1,5 +1,6 @@
 "use client";
 
+import { useMessages } from "@/lib/i18n/client";
 import { useTransition } from "react";
 import {
   NativeSelect,
@@ -17,9 +18,10 @@ export const ClinicSwitcher = ({
   clinics,
 }: ClinicSwitcherProps) => {
   const [pending, startTransition] = useTransition();
+  const { t } = useMessages();
   return (
     <NativeSelect
-      aria-label="Switch clinic"
+      aria-label={t.dash.common.switchClinic}
       size="sm"
       value={activeClinicId}
       disabled={pending}

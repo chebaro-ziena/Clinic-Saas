@@ -1,7 +1,7 @@
 "use client";
 
+import { useLocalizedActionState } from "@/lib/i18n/client";
 import type { Messages } from "@/lib/i18n/messages/en";
-import { useActionState } from "react";
 import { Field, fieldAria } from "@/components/forms/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +31,7 @@ export const BookingForm = ({
   idempotencyKey,
   labels,
 }: BookingFormProps) => {
-  const [state, formAction] = useActionState(action, idleState);
+  const [state, formAction] = useLocalizedActionState(action, idleState);
   const errorFor = (field: string) => fieldError(state, field);
 
   return (
