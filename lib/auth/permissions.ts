@@ -16,7 +16,8 @@ export type Permission =
   | "appointments.book" // book on a patient's behalf
   | "appointments.manageAll" // status changes for any doctor
   | "appointments.manageOwn" // status changes for own appointments only
-  | "patients.view";
+  | "patients.view"
+  | "audit.view"; // clinic audit log
 
 const ROLE_PERMISSIONS: Record<MembershipRole, readonly Permission[]> = {
   OWNER: [
@@ -32,6 +33,7 @@ const ROLE_PERMISSIONS: Record<MembershipRole, readonly Permission[]> = {
     "appointments.manageAll",
     "appointments.manageOwn",
     "patients.view",
+    "audit.view",
   ],
   STAFF: [
     "services.manage",

@@ -1,9 +1,10 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
+import { db } from "@/lib/db/client";
 import { can, type Actor, type Permission } from "@/lib/auth/permissions";
 import type { BillingAccess } from "@/lib/billing/access";
 import { getBillingAccess } from "@/lib/billing/service";
@@ -147,3 +148,18 @@ export const requirePermission = async (
   if (!can(member.role, permission)) redirect("/dashboard");
   return member;
 };
+
+/**
+ * Requires a platform super-admin (`User.role = ADMIN`). Everyone else gets a
+ * 404, so the admin area doesn't reveal that it exists. The role is read from
+ * the Auth.js `User` table on every request, never from the session cookie.
+ */
+export const requireAdmin = cache(async (): Promise<SessionUser> => {
+  const user = await requireUser();
+  const record = await db.user.findUnique({
+    where: { id: user.id },
+    select: { role: true },
+  });
+  if (record?.role !== "ADMIN") notFound();
+  return user;
+});

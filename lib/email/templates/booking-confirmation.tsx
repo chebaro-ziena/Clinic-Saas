@@ -19,6 +19,10 @@ export type BookingConfirmationProps = {
   timeZone: string;
   address?: string | null;
   phone?: string | null;
+  /** Patient portal link, to cancel or reschedule online. */
+  manageUrl?: string;
+  /** Set when this confirms a moved appointment. */
+  previousWhen?: string;
 };
 
 const body = {
@@ -43,6 +47,8 @@ export const BookingConfirmationEmail = ({
   timeZone,
   address,
   phone,
+  manageUrl,
+  previousWhen,
 }: BookingConfirmationProps) => (
   <Html lang="en">
     <Preview>
@@ -51,11 +57,22 @@ export const BookingConfirmationEmail = ({
     <Body style={body}>
       <Container style={card}>
         <Heading as="h1" style={{ fontSize: "22px", margin: "0 0 16px" }}>
-          Your appointment is confirmed
+          {previousWhen
+            ? "Your appointment was moved"
+            : "Your appointment is confirmed"}
         </Heading>
         <Text>Hi {patientName},</Text>
         <Text>
-          Your appointment at <strong>{clinicName}</strong> is booked.
+          {previousWhen ? (
+            <>
+              Your appointment at <strong>{clinicName}</strong> moved from{" "}
+              {previousWhen} to the time below.
+            </>
+          ) : (
+            <>
+              Your appointment at <strong>{clinicName}</strong> is booked.
+            </>
+          )}
         </Text>
         <Section>
           <Text style={{ margin: "4px 0" }}>
@@ -76,9 +93,12 @@ export const BookingConfirmationEmail = ({
         <Hr />
         <Text style={muted}>
           A calendar invite is attached.
+          {manageUrl
+            ? ` To cancel or reschedule, sign in at ${manageUrl} with this email address, up to 24 hours before.`
+            : ""}
           {phone
-            ? ` To change or cancel, call the clinic at ${phone}.`
-            : " To change or cancel, contact the clinic."}
+            ? ` You can also call the clinic at ${phone}.`
+            : " You can also contact the clinic."}
         </Text>
       </Container>
     </Body>

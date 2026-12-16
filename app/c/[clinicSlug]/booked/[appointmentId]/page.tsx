@@ -58,6 +58,14 @@ export default async function BookingConfirmedPage({
               </>
             )}
           </dl>
+          <p className="text-muted-foreground text-sm">
+            Need to change it? Sign in to{" "}
+            <Link href="/portal" className="underline">
+              My appointments
+            </Link>{" "}
+            with the email you booked with to cancel or reschedule, up to 24 hours
+            before.
+          </p>
           <Link
             href={`/c/${clinic.slug}`}
             className={buttonVariants({ variant: "outline" })}
