@@ -17,6 +17,11 @@ const LINKS: (NavLink & { permission?: Permission })[] = [
     permission: "appointments.view",
   },
   {
+    href: "/dashboard/analytics",
+    label: "Analytics",
+    permission: "analytics.view",
+  },
+  {
     href: "/dashboard/patients",
     label: "Patients",
     permission: "patients.view",

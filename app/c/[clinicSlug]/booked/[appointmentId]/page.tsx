@@ -63,8 +63,8 @@ export default async function BookingConfirmedPage({
             <Link href="/portal" className="underline">
               My appointments
             </Link>{" "}
-            with the email you booked with to cancel or reschedule, up to 24 hours
-            before.
+            with the email you booked with to cancel or reschedule, up to 24
+            hours before.
           </p>
           <Link
             href={`/c/${clinic.slug}`}
