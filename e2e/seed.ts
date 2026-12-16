@@ -242,3 +242,26 @@ export const seedPatient = async (
   }
   return { email, sessionToken, appointmentId, startsAt };
 };
+
+/** A platform super-admin (`User.role = ADMIN`) with a signed-in session. */
+export const seedAdmin = async (): Promise<{ sessionToken: string }> => {
+  const client = new Client({ connectionString: e2eDatabase.owner });
+  await client.connect();
+  const userId = id();
+  const sessionToken = randomUUID();
+  try {
+    await client.query(
+      `INSERT INTO "User" ("id", "email", "name", "role", "updatedAt")
+       VALUES ($1, $2, 'Admin E2E', 'ADMIN', now())`,
+      [userId, `admin-${userId}@example.com`],
+    );
+    await client.query(
+      `INSERT INTO "Session" ("sessionToken", "userId", "expires")
+       VALUES ($1, $2, now() + interval '1 day')`,
+      [sessionToken, userId],
+    );
+  } finally {
+    await client.end();
+  }
+  return { sessionToken };
+};
