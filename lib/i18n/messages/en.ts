@@ -64,6 +64,28 @@ export const en = {
     lead: "Publish your availability and let patients book open appointments in seconds.",
     cta: "Get started",
     myAppointments: "My appointments",
+    scrollHint: "Scroll to explore",
+    showcaseLabel: "How ClinicSaas works",
+    steps: [
+      {
+        title: "A calm front desk",
+        body: "Patients book open slots online, day or night, so your reception can focus on the people in the room.",
+        alt: "A modern clinic reception with a marble desk and a waiting area",
+      },
+      {
+        title: "Your whole day at a glance",
+        body: "Every doctor's schedule, appointment status and patient history in one dashboard.",
+        alt: "A laptop showing the ClinicSaas patient schedule dashboard",
+      },
+      {
+        title: "Know how your clinic is doing",
+        body: "Bookings, cancellations and busy hours, so you can plan staff and hours with confidence.",
+        alt: "A printed clinic performance analytics report",
+      },
+    ],
+    finalTitle: "Ready when you are",
+    finalLead: "Start a free 14-day trial. No card needed.",
+    signIn: "Sign in",
   },
   signIn: {
     title: "Sign in",

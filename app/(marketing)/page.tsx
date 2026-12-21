@@ -1,26 +1,12 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { TextSkeleton } from "@/components/feedback/text-skeleton";
+import { PageSkeleton } from "@/components/feedback/page-skeleton";
 import { LocaleSwitcherSlot } from "@/components/layout/locale-switcher-server";
-import { buttonVariants } from "@/components/ui/button";
+import { LandingShowcase } from "@/features/landing/components/landing-showcase";
 import { getMessages } from "@/lib/i18n/server";
 
-const Hero = async () => {
+const Landing = async () => {
   const { t } = await getMessages();
-  return (
-    <>
-      <h1 className="text-4xl font-semibold text-balance">{t.home.title}</h1>
-      <p className="text-muted-foreground text-pretty">{t.home.lead}</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Link href="/sign-in" className={buttonVariants()}>
-          {t.home.cta}
-        </Link>
-        <Link href="/portal" className={buttonVariants({ variant: "outline" })}>
-          {t.home.myAppointments}
-        </Link>
-      </div>
-    </>
-  );
+  return <LandingShowcase text={t.home} />;
 };
 
 export default function HomePage() {
@@ -29,9 +15,9 @@ export default function HomePage() {
       <div className="flex justify-end p-4">
         <LocaleSwitcherSlot />
       </div>
-      <main className="mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
-        <Suspense fallback={<TextSkeleton className="h-24 w-full max-w-lg" />}>
-          <Hero />
+      <main className="flex flex-1 flex-col">
+        <Suspense fallback={<PageSkeleton rows={4} />}>
+          <Landing />
         </Suspense>
       </main>
     </>
