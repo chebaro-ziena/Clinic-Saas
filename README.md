@@ -139,6 +139,7 @@ Also: Auth.js tables (`Account`, `Session`, `VerificationToken`), `IdempotencyKe
 - **Idempotency**: booking and payment mutations take a client-generated key (`runIdempotent`), and the same key is sent to Stripe. Each webhook event is processed once (`claimStripeEvent`).
 - **Subscription state comes only from webhooks**, never from client redirects.
 - **Soft deletes**: core records are never hard-deleted (`DELETE` is revoked from `clinic_app`).
+- **Access log**: every super-admin read across clinics goes through `withAdminAccess`, which appends an `AccessLog` row (who, why, which clinic) in the same transaction. The log is append-only, even for the owner role.
 - **Audit trail**: Postgres triggers write every change to an append-only `AuditLog`, with the acting user.
 - **Time**: stored in UTC, shown in the clinic's timezone.
 
@@ -146,17 +147,17 @@ Also: Auth.js tables (`Account`, `Session`, `VerificationToken`), `IdempotencyKe
 
 Copy `.env.example` to `.env`. Key variables:
 
-| Variable                                     | Purpose                                             |
-| -------------------------------------------- | --------------------------------------------------- |
-| `DATABASE_URL` / `MIGRATE_DATABASE_URL`      | App role (`clinic_app`) / owner role for migrations |
-| `AUTH_SECRET`, `AUTH_URL`                    | Auth.js                                             |
-| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`       | Google sign-in (optional)                           |
-| `AUTH_RESEND_KEY`, `EMAIL_FROM`              | Magic links and notification email                  |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe API and webhook signature                    |
-| `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`   | Monthly price ids                                   |
-| `NEXT_PUBLIC_APP_URL`                        | Public base URL (set at build time)                 |
-| `CRON_SECRET`                                | Bearer token for the reminders cron                 |
-| `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`       | Production Docker stack only                        |
+| Variable                                                        | Purpose                                                                          |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `DATABASE_URL` / `MIGRATE_DATABASE_URL`                         | App role (`clinic_app`) / owner role for migrations                              |
+| `AUTH_SECRET`, `AUTH_URL`                                       | Auth.js                                                                          |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`                          | Google sign-in (optional)                                                        |
+| `AUTH_RESEND_KEY`, `EMAIL_FROM`                                 | Magic links and notification email                                               |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                    | Stripe API and webhook signature                                                 |
+| `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`                      | Monthly price ids                                                                |
+| `NEXT_PUBLIC_APP_URL`                                           | Public base URL (set at build time)                                              |
+| `CRON_SECRET`                                                   | Bearer token for the reminders cron                                              |
+| `DB_SUPERUSER_PASSWORD`, `DB_OWNER_PASSWORD`, `APP_DB_PASSWORD` | Production Docker stack only: superuser (emergencies), migration owner, app role |
 
 Secrets live only in `.env`, which is git-ignored.
 
@@ -178,7 +179,9 @@ cp .env.example .env.production   # real secrets; AUTH_URL / NEXT_PUBLIC_APP_URL
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 ```
 
-This starts Postgres 17 (not published to the host) and runs `prisma migrate deploy` once as the owner role. It then starts the app on `127.0.0.1:3000` as the least-privilege `clinic_app` role, plus a cron container that calls `/api/cron/reminders` every hour.
+This starts Postgres 17 (not published to the host) and runs `prisma migrate deploy` once as `clinic_owner`. It then starts the app on `127.0.0.1:3000` as the least-privilege `clinic_app` role, plus a cron container that calls `/api/cron/reminders` every hour.
+
+Neither role is a superuser or has `BYPASSRLS`, so forced RLS applies to both. The `postgres` superuser is only for emergencies: keep `DB_SUPERUSER_PASSWORD` in a password manager, not on the server. A stack created before Phase 9 (where `clinic` is the superuser and migration role) needs a one-time `docker/postgres/upgrade/split-owner.sql`; the file explains how to run it.
 
 - Put a TLS reverse proxy (Caddy, nginx) in front of port 3000.
 - Point the Stripe webhook at `https://<host>/api/stripe/webhook`.

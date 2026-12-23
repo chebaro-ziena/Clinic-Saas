@@ -37,12 +37,12 @@ const pageHref = (query: string, page: number) => {
 };
 
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const params = await searchParams;
   const query = (typeof params.q === "string" ? params.q : "").slice(0, 100);
   const page = pageParam(params.page);
-  const stats = await getPlatformStats();
-  const { items, total, pageCount } = await listClinicsForAdmin({
+  const stats = await getPlatformStats(admin.id);
+  const { items, total, pageCount } = await listClinicsForAdmin(admin.id, {
     query,
     page,
   });
