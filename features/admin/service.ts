@@ -4,7 +4,7 @@ import { planForPrice } from "@/lib/billing/plans";
 import {
   notDeleted,
   toClinicId,
-  withSystem,
+  withAdminAccess,
   type TxClient,
 } from "@/lib/db/tenant";
 import type {
@@ -13,8 +13,9 @@ import type {
 } from "@/lib/generated/prisma/enums";
 
 /**
- * Platform super-admin reads. Every function here crosses tenants
- * (`withSystem`), so callers must pass `requireAdmin` first. Read-only.
+ * Platform super-admin reads. Every function here crosses tenants through
+ * `withAdminAccess`, which records the admin and the purpose in `AccessLog`.
+ * Callers must pass `requireAdmin` first and hand over its user id. Read-only.
  */
 
 export const ADMIN_PAGE_SIZE = 25;
@@ -164,65 +165,79 @@ const CLINIC_SELECT = {
 
 /** Clinics matching `query` (name or slug), newest first, deleted ones included. */
 export const listClinicsForAdmin = (
+  adminId: string,
   { query = "", page = 1 }: { query?: string; page?: number } = {},
   now = new Date(),
 ) =>
-  withSystem(async (tx) => {
-    const term = query.trim();
-    const where = term
-      ? {
-          OR: [
-            { name: { contains: term, mode: "insensitive" as const } },
-            { slug: { contains: term, mode: "insensitive" as const } },
-          ],
-        }
-      : {};
-    const total = await tx.clinic.count({ where });
-    const clinics = await tx.clinic.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * ADMIN_PAGE_SIZE,
-      take: ADMIN_PAGE_SIZE,
-      select: CLINIC_SELECT,
-    });
-    const usageOf = await loadUsage(
-      tx,
-      clinics.map((clinic) => clinic.id),
-      now,
-    );
-    return {
-      total,
-      pageCount: Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE)),
-      items: clinics.map((clinic) =>
-        toAdminClinic(clinic, usageOf(clinic.id), now),
-      ),
-    };
-  });
+  withAdminAccess(
+    {
+      actorUserId: adminId,
+      purpose: "admin.clinic-search",
+      detail: { query: query.trim(), page },
+    },
+    async (tx) => {
+      const term = query.trim();
+      const where = term
+        ? {
+            OR: [
+              { name: { contains: term, mode: "insensitive" as const } },
+              { slug: { contains: term, mode: "insensitive" as const } },
+            ],
+          }
+        : {};
+      const total = await tx.clinic.count({ where });
+      const clinics = await tx.clinic.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * ADMIN_PAGE_SIZE,
+        take: ADMIN_PAGE_SIZE,
+        select: CLINIC_SELECT,
+      });
+      const usageOf = await loadUsage(
+        tx,
+        clinics.map((clinic) => clinic.id),
+        now,
+      );
+      return {
+        total,
+        pageCount: Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE)),
+        items: clinics.map((clinic) =>
+          toAdminClinic(clinic, usageOf(clinic.id), now),
+        ),
+      };
+    },
+  );
 
 /** Totals across the platform for the admin overview. */
-export const getPlatformStats = (now = new Date()): Promise<PlatformStats> =>
-  withSystem(async (tx) => {
-    const clinics = await tx.clinic.findMany({
-      where: notDeleted,
-      select: {
-        trialEndsAt: true,
-        subscription: { select: SUBSCRIPTION_SELECT },
-      },
-    });
-    const activeClinics = clinics.filter(
-      (clinic) => accessOf(clinic, now).active,
-    ).length;
-    const users = await tx.user.count();
-    const recentAppointments = await tx.appointment.count({
-      where: { ...notDeleted, startsAt: { gte: windowStart(now), lte: now } },
-    });
-    return {
-      clinics: clinics.length,
-      activeClinics,
-      users,
-      recentAppointments,
-    };
-  });
+export const getPlatformStats = (
+  adminId: string,
+  now = new Date(),
+): Promise<PlatformStats> =>
+  withAdminAccess(
+    { actorUserId: adminId, purpose: "admin.overview" },
+    async (tx) => {
+      const clinics = await tx.clinic.findMany({
+        where: notDeleted,
+        select: {
+          trialEndsAt: true,
+          subscription: { select: SUBSCRIPTION_SELECT },
+        },
+      });
+      const activeClinics = clinics.filter(
+        (clinic) => accessOf(clinic, now).active,
+      ).length;
+      const users = await tx.user.count();
+      const recentAppointments = await tx.appointment.count({
+        where: { ...notDeleted, startsAt: { gte: windowStart(now), lte: now } },
+      });
+      return {
+        clinics: clinics.length,
+        activeClinics,
+        users,
+        recentAppointments,
+      };
+    },
+  );
 
 export type AdminClinicDetail = AdminClinic & {
   team: { email: string; name: string | null; role: MembershipRole }[];
@@ -230,27 +245,35 @@ export type AdminClinicDetail = AdminClinic & {
 
 /** One clinic with its team, or null if the id is unknown. */
 export const getClinicForAdmin = (
+  adminId: string,
   clinicId: string,
   now = new Date(),
 ): Promise<AdminClinicDetail | null> =>
-  withSystem(async (tx) => {
-    const clinic = await tx.clinic.findUnique({
-      where: { id: toClinicId(clinicId) },
-      select: CLINIC_SELECT,
-    });
-    if (!clinic) return null;
-    const usageOf = await loadUsage(tx, [clinic.id], now);
-    const memberships = await tx.membership.findMany({
-      where: { clinicId: clinic.id, ...notDeleted },
-      orderBy: { createdAt: "asc" },
-      select: { role: true, user: { select: { email: true, name: true } } },
-    });
-    return {
-      ...toAdminClinic(clinic, usageOf(clinic.id), now),
-      team: memberships.map((membership) => ({
-        email: membership.user.email,
-        name: membership.user.name,
-        role: membership.role,
-      })),
-    };
-  });
+  withAdminAccess(
+    {
+      actorUserId: adminId,
+      purpose: "admin.clinic-view",
+      clinicId: toClinicId(clinicId),
+    },
+    async (tx) => {
+      const clinic = await tx.clinic.findUnique({
+        where: { id: toClinicId(clinicId) },
+        select: CLINIC_SELECT,
+      });
+      if (!clinic) return null;
+      const usageOf = await loadUsage(tx, [clinic.id], now);
+      const memberships = await tx.membership.findMany({
+        where: { clinicId: clinic.id, ...notDeleted },
+        orderBy: { createdAt: "asc" },
+        select: { role: true, user: { select: { email: true, name: true } } },
+      });
+      return {
+        ...toAdminClinic(clinic, usageOf(clinic.id), now),
+        team: memberships.map((membership) => ({
+          email: membership.user.email,
+          name: membership.user.name,
+          role: membership.role,
+        })),
+      };
+    },
+  );

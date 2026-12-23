@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  withSystem,
+  withAdminAccess,
   withTenant,
   type ClinicId,
   type TxClient,
@@ -71,5 +71,17 @@ export const listClinicAuditLog = (clinicId: ClinicId, page = 1) =>
   withTenant({ clinicId }, (tx) => loadAuditPage(tx, clinicId, page));
 
 /** For platform admins only (callers must pass `requireAdmin`). */
-export const listAuditLogAsAdmin = (clinicId: ClinicId, page = 1) =>
-  withSystem((tx) => loadAuditPage(tx, clinicId, page));
+export const listAuditLogAsAdmin = (
+  adminId: string,
+  clinicId: ClinicId,
+  page = 1,
+) =>
+  withAdminAccess(
+    {
+      actorUserId: adminId,
+      purpose: "admin.clinic-audit",
+      clinicId,
+      detail: { page },
+    },
+    (tx) => loadAuditPage(tx, clinicId, page),
+  );

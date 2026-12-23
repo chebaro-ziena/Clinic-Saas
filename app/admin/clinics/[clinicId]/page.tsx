@@ -24,13 +24,17 @@ export default async function AdminClinicPage({
   params,
   searchParams,
 }: PageProps<"/admin/clinics/[clinicId]">) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = z.cuid().safeParse((await params).clinicId);
   if (!parsed.success) notFound();
-  const clinic = await getClinicForAdmin(parsed.data);
+  const clinic = await getClinicForAdmin(admin.id, parsed.data);
   if (!clinic) notFound();
   const page = pageParam((await searchParams).page);
-  const audit = await listAuditLogAsAdmin(toClinicId(clinic.id), page);
+  const audit = await listAuditLogAsAdmin(
+    admin.id,
+    toClinicId(clinic.id),
+    page,
+  );
   const badge = accessBadge(clinic.access);
 
   return (

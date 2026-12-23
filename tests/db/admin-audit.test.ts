@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   getClinicForAdmin,
   getPlatformStats,
@@ -11,6 +11,15 @@ import {
 import { db } from "@/lib/db/client";
 import { withSystem, withTenant } from "@/lib/db/tenant";
 import { createClinicFixture, unique } from "./helpers";
+
+let adminId: string;
+
+beforeAll(async () => {
+  const admin = await db.user.create({
+    data: { email: `${unique("admin")}@x.io`, role: "ADMIN" },
+  });
+  adminId = admin.id;
+});
 
 describe("clinic audit log viewer", () => {
   it("shows a clinic's own changes with the acting user, newest first", async () => {
@@ -42,7 +51,7 @@ describe("clinic audit log viewer", () => {
     expect(ids.has(b.serviceId)).toBe(false);
     expect(ids.has(a.serviceId)).toBe(true);
 
-    const asAdmin = await listAuditLogAsAdmin(b.clinicId);
+    const asAdmin = await listAuditLogAsAdmin(adminId, b.clinicId);
     expect(asAdmin.items.map((item) => item.recordId)).toContain(b.serviceId);
     expect(asAdmin.items.map((item) => item.recordId)).not.toContain(
       a.serviceId,
@@ -71,7 +80,9 @@ describe("super-admin reads", () => {
       return clinic.slug;
     });
 
-    const { items, total } = await listClinicsForAdmin({ query: slug });
+    const { items, total } = await listClinicsForAdmin(adminId, {
+      query: slug,
+    });
     expect(total).toBe(1);
     expect(items[0]?.usage).toEqual({
       doctors: 1,
@@ -81,14 +92,16 @@ describe("super-admin reads", () => {
     });
     expect(items[0]?.access.state).toBe("trial");
 
-    const detail = await getClinicForAdmin(fixture.clinicId);
+    const detail = await getClinicForAdmin(adminId, fixture.clinicId);
     expect(detail?.slug).toBe(slug);
-    expect(await getClinicForAdmin("cnotaclinicid000000000000")).toBeNull();
+    expect(
+      await getClinicForAdmin(adminId, "cnotaclinicid000000000000"),
+    ).toBeNull();
   });
 
   it("counts clinics across tenants", async () => {
     await createClinicFixture();
-    const stats = await getPlatformStats();
+    const stats = await getPlatformStats(adminId);
     expect(stats.clinics).toBeGreaterThanOrEqual(1);
     expect(stats.activeClinics).toBeLessThanOrEqual(stats.clinics);
   });
