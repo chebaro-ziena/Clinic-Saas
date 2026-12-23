@@ -18,6 +18,7 @@ const auditTables: Record<string, string> = {
   Appointment: "Appointment",
   Subscription: "Subscription",
   Payment: "Payment",
+  AccessGrant: "Platform support access",
 };
 
 /** Dashboard, onboarding, team invites: English text and the shape `ar` must match. */

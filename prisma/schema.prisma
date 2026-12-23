@@ -137,6 +137,7 @@ model Clinic {
   payments          Payment[]
   idempotencyKeys   IdempotencyKey[]
   invitations       Invitation[]
+  accessGrants      AccessGrant[]
 
   @@index([details(ops: JsonbPathOps)], type: Gin, map: "Clinic_details_gin_idx")
 }
@@ -359,10 +360,32 @@ model AccessLog {
   purpose     String
   clinicId    String?
   detail      Json?    @db.JsonB
+  grantId     String?
   createdAt   DateTime @default(now())
+
+  grant AccessGrant? @relation(fields: [grantId], references: [id], onDelete: Restrict)
 
   @@index([clinicId, createdAt(sort: Desc)])
   @@index([actorUserId, createdAt(sort: Desc)])
+}
+
+/// Break-glass access: a super-admin's short (<= 1 hour), reasoned permission
+/// to read one clinic's data. Only `revokedAt` may change (trigger), it is
+/// never deleted, and the window/reason checks, RLS and partial index live in
+/// migration SQL.
+model AccessGrant {
+  id        String    @id @default(cuid())
+  clinicId  String
+  adminId   String
+  reason    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  clinic   Clinic      @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  accesses AccessLog[]
+
+  @@index([clinicId, createdAt(sort: Desc)])
 }
 
 /// Pending team invite. The emailed link carries a random token; only its

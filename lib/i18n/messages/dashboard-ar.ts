@@ -358,6 +358,7 @@ export const dashboardAr: DashboardMessages = {
       Appointment: "الموعد",
       Subscription: "الاشتراك",
       Payment: "الدفعة",
+      AccessGrant: "وصول فريق دعم المنصة",
     },
   },
   analytics: {

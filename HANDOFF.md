@@ -5,90 +5,91 @@
 
 ## Phase
 
-- **Phase:** 9 (part 1): access audit, covering the role split and the access log for admin reads
-- **Branch:** `phase-9-access-audit`, cut from `main` after `phase-8-landing` was merged
-- **Date:** 2026-12-23
-- **Status:** Ready for testing. Phase 9 is not ticked yet: part 2 (break-glass grants and the rest) is still open.
+- **Phase:** 9 (part 2): break-glass access grants for the super-admin area
+- **Branch:** `phase-9b-break-glass`, cut from `main` after `phase-9-access-audit` (part 1) was merged
+- **Date:** 2026-12-24
+- **Status:** Ready for testing. Phase 9 is not ticked yet: narrow machine paths, pgaudit and the per-clinic access report are still open.
 
 ## Summary
 
-RLS kept tenants apart, but two paths still bypassed it without leaving a trace:
-
-- the database superuser, which was also the migration role
-- the super-admin area, whose reads went through `withSystem` and were never logged (audit triggers only see writes)
-
-Now production migrations run as a non-superuser owner. Every cross-tenant read by a person is written to an append-only `AccessLog` with who did it, why, and which clinic. That way, when a clinic asks whether anyone on the platform team looked at its data, the answer is in the database.
+Part 1 made sure every admin read was logged. Part 2 adds a second rule: an admin can't see a clinic's personal data at all without first opening a **break-glass grant**. A grant covers one clinic, needs a written reason, and lasts at most one hour. Reads under a grant run in **that clinic's tenant scope**, not the RLS bypass, so even an open grant can't reach another clinic. Each read is logged with its grant, and the clinic sees the grant in its own audit log.
 
 ## What was built
 
-- **`AccessLog` table** (migration `20261223000000_access_log`). Columns: actor, purpose, clinic, small JSON detail, time.
-  - Append-only. `clinic_app` has no UPDATE, DELETE or TRUNCATE. A trigger also rejects those for every role, the owner included, so rewriting history means dropping the trigger first, and that is a visible schema change.
-  - RLS: a clinic can read only the entries about itself (ready for a per-clinic report). An insert must use the actor set on the transaction (`app.user_id`), so nobody can log in someone else's name.
-- **`withAdminAccess`** (`lib/db/tenant.ts`): system scope like `withSystem`, but it first appends the `AccessLog` row in the same transaction. The purpose is a typed union (`admin.overview`, `admin.clinic-search`, `admin.clinic-view`, `admin.clinic-audit`).
-  - Every function in `features/admin/service.ts` and `listAuditLogAsAdmin` now uses it and takes the admin's user id. The pages pass `(await requireAdmin()).id`.
-  - A DB test fails if those two files use `withSystem` again.
-- **Production role split** (`docker-compose.prod.yml`, `docker/postgres/prod-init/01-roles.sh`):
-  - `postgres`: superuser, for emergencies only.
-  - `clinic_owner`: owns the database and runs migrations. It is not a superuser and has no BYPASSRLS, so forced RLS applies to it as well.
-  - `clinic_app`: the app's login, same as before.
-- **Upgrade script** for stacks created before this phase: `docker/postgres/upgrade/split-owner.sql`. On those stacks `clinic` is the bootstrap superuser, and Postgres won't remove SUPERUSER from that role. So the script moves ownership of every schema object to `clinic_owner` and sets its default grants for `clinic_app`. It is safe to re-run.
-- **Tests:** 112 DB tests (8 new in `tests/db/access-log.test.ts`):
-  - an entry is logged per admin read
-  - a clinic sees only its own entries
-  - a failed read leaves no entry
-  - an entry in someone else's name is refused
-  - UPDATE, DELETE and TRUNCATE are refused
-  - the app role is not a superuser and has no BYPASSRLS
-  - the admin code doesn't use `withSystem`
-
-  121 unit tests, unchanged.
+- **`AccessGrant` table** (migration `20261224000000_access_grants`). Columns: clinic, admin, reason, `expiresAt`, `revokedAt`.
+  - Enforced by the DB:
+    - a grant lasts more than 0 and at most 60 minutes
+    - the reason has at least 10 non-blank characters
+    - the insert must be in the acting admin's own name, for the clinic in scope (RLS)
+    - only `revokedAt` may change, and only once (trigger), so a grant can't be extended or reopened
+    - no DELETE or TRUNCATE
+  - RLS like other tenant tables: a clinic sees only grants on itself.
+  - The audit trigger is attached, so opening or ending a grant shows up in the clinic's audit log as "Platform support access", labelled with the reason (Arabic: وصول فريق دعم المنصة).
+  - `AccessLog.grantId` links every granted read to its grant.
+- **`withGrantedAccess`** (`lib/db/tenant.ts`): runs in `withTenant` for the clinic, checks for a live grant held by this admin, logs the read with the grant, then runs the query. Without a grant it throws `AccessGrantRequiredError`. Purposes now come in two typed tiers: `PlatformAccessPurpose` (`withAdminAccess`) and `ClinicAccessPurpose` (`withGrantedAccess`).
+- **Admin service** (`features/admin/service.ts`):
+  - `getClinicForAdmin` now returns only the summary (billing and usage counts, the same as the search list), with no grant needed.
+  - The team moved to `getClinicTeamForAdmin`, which needs a grant. `listAuditLogAsAdmin` needs a grant too.
+  - New: `openAccessGrant` (reuses a live grant rather than stacking another), `revokeAccessGrant`, `getLiveGrant`.
+- **Actions** (`features/admin/actions.ts`): `openAccessGrantAction` and `revokeAccessGrantAction`, each running `requireAdmin` → Zod (`features/admin/schemas.ts`) → service → `revalidatePath`.
+- **UI** (`/admin/clinics/[id]`): the summary card is always shown.
+  - Without a grant: a "Clinic data is locked" card with the request form (reason, 15/30/60 minutes).
+  - With a grant: a banner (expiry, reason, "End access now"), the team and the audit log. If the grant runs out mid-render, the page falls back to locked.
+- **Tests:**
+  - 122 DB tests, 10 new in `tests/db/access-grant.test.ts`:
+    - no grant means no data and no log entry
+    - each read is logged with its grant
+    - a live grant is reused
+    - other clinics and other admins are refused
+    - reads stay in tenant scope
+    - grants stop working when they expire or are ended
+    - the clinic sees the grant in its audit log
+    - the DB caps the window and the reason
+    - no grant in someone else's name
+    - revoke only
+  - 122 unit tests.
+  - The admin e2e test now covers the full flow: locked → open with a reason → read → end.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db`
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm e2e`. Only `e2e/admin.spec.ts` was run during development; the other e2e specs weren't.
 3. Manual:
-   - Sign in as a super-admin (`pnpm admin:grant <email>`). Open `/admin`, search for a clinic, open it, and page through its audit log.
-   - Then run `pnpm db:studio`, or `docker compose exec db psql -U clinic -d clinic_saas -c 'select * from "AccessLog" order by id desc limit 10'`. Each page view has a row with your user id, the purpose and the clinic.
-   - Try changing an entry as the superuser: `update "AccessLog" set purpose = 'x'` fails with "AccessLog is append-only".
-4. Production roles, checked during development:
-   - **Fresh install:** a throwaway `postgres:17` container ran the new init script. Migrations ran as `clinic_owner`, and all DB tests passed. A table created later by `clinic_owner` was readable by `clinic_app`.
-   - **Upgrade:** a scratch database was migrated as the old superuser `clinic`. `split-owner.sql` then ran twice; afterwards nothing in `public` was owned by `clinic`, migrations ran as `clinic_owner`, and all DB tests passed.
-   - To repeat it, see the commands in the `split-owner.sql` header.
+   - As a super-admin, open `/admin`, search for a clinic, and open it. You see billing and usage, and "Clinic data is locked".
+   - Submit the form with a short reason: you get a field error. Then enter a real reason and pick 15 minutes: the team and the audit log appear, and the first audit row is "Platform support access".
+   - Sign in as that clinic's owner and open `/dashboard/audit`: the same grant is listed with your reason.
+   - Back in `/admin`, click "End access now": the page is locked again.
+   - Run `select purpose, "grantId" from "AccessLog" order by id desc limit 5`: the granted reads carry the grant id.
 
 ## Environment variables
 
-| Name                    | Purpose                                                                                                              | New this phase? |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `DB_SUPERUSER_PASSWORD` | Production compose only: the `postgres` superuser, for emergencies. Keep it in a password manager, not on the server | Yes             |
-| `DB_OWNER_PASSWORD`     | Production compose only: `clinic_owner`, used by the migrate container                                               | Yes             |
-| `POSTGRES_PASSWORD`     | Removed from `.env.production`. The compose now feeds the image's `POSTGRES_PASSWORD` from `DB_SUPERUSER_PASSWORD`   | Removed         |
+| Name | Purpose                      | New this phase? |
+| ---- | ---------------------------- | --------------- |
+| —    | No new environment variables | —               |
 
 ## Database / migrations
 
-- `20261223000000_access_log`: the `AccessLog` table, two indexes (`clinicId, createdAt DESC` and `actorUserId, createdAt DESC`), the RLS policies, and the append-only trigger. `prisma migrate diff` shows no difference.
-- **Existing production stack:** before deploying this branch, run `docker/postgres/upgrade/split-owner.sql` once as `clinic`, with `-v owner_password=...`. Then set `DB_OWNER_PASSWORD` to the same value. Without it, the migrate container can't log in.
-- Local dev is unchanged (`clinic` is still the local superuser and migration role). Moving local dev over would mean running the upgrade script on `clinic_saas` and `clinic_saas_test` and changing `MIGRATE_DATABASE_URL` and `scripts/test-db.mjs`.
+- `20261224000000_access_grants`: the `AccessGrant` table, its window and reason checks, the FK to `Clinic`, a partial index for live-grant lookup (`clinicId, adminId, expiresAt DESC WHERE revokedAt IS NULL`), a `(clinicId, createdAt DESC)` index, RLS, the revoke-only and no-delete triggers, the audit trigger, and `AccessLog.grantId` with its FK. `prisma migrate diff` shows no difference.
+- Production: no manual steps (part 1's `split-owner.sql` is still needed for stacks created before Phase 9).
 
 ## Decisions & trade-offs
 
-- **Only reads by a person are logged.** Machine paths (public slug lookup, webhooks, the reminders cron, the patient portal reading the user's own records) stay on `withSystem`. Logging the public booking page would write a row on every anonymous page view.
-- **The log is written in the read's transaction.** If the read fails, there is no entry, and no data was shown either. If the log write fails, the read doesn't happen.
-- **No reason field yet.** Part 2 adds break-glass grants (a reason and an expiry). Each entry will then point to the grant.
-- **`app.bypass_rls` is still a setting the app role can turn on.** The role split protects against people with database credentials, not against app code calling `withSystem`. Part 2 narrows that.
+- **Two tiers.** Aggregate metadata (clinic names, billing state, counts) stays readable without a grant so support can find the right clinic. Anything with personal data (team emails, the audit log with old and new row values) needs a grant. New admin views must pick a tier on purpose; the purpose types make that explicit.
+- **Self-service, not approved by a second person.** One admin opens their own grant. That's enough for a team of one or two. A second-person approval step would plug into `openAccessGrant`.
+- **The app clock sets `createdAt` and `expiresAt`** in the same call, so the DB's one-hour check compares them with each other, not with the DB clock. Expiry is checked against the app clock too.
+- **Grants are enforced in the app layer plus the DB, not by the DB alone.** The DB guarantees grant integrity (window, owner, revoke-only, audit) and keeps granted reads inside one tenant. But `clinic_app` can still set `app.clinic_id` itself (that's how `withTenant` works), so the DB can't prove the app checked a grant. The guard is that admin code may only use the two logged helpers (a test checks this).
 
 ## Known issues / TODO
 
-- There is no UI for the access log yet. Read it with SQL or Prisma Studio.
-- `withSystem` is still a general bypass for machine paths (see above).
-- Direct database sessions (`psql` as the superuser) aren't logged yet. That needs pgaudit.
+- There's no screen listing all grants or access log entries across clinics. Read them with SQL or Prisma Studio.
+- `withSystem` is still a general bypass for machine paths (webhooks, cron, slug lookup).
+- Direct database sessions aren't logged yet (pgaudit).
 - Still open from earlier phases: audit log filters, cached admin stats, SMS reminders, patients can't edit their own profile, `window.confirm` should become AlertDialog, and Stripe disputes, refunds and Tax.
 
 ## Next phase
 
-- **Next:** Phase 9 part 2:
-  - break-glass `AccessGrant` (the admin picks a clinic, types a reason, and gets at most 1 hour; RLS checks for a live grant instead of `app.bypass_rls`)
-  - narrow `SECURITY DEFINER` functions for machine paths
+- **Next:** Phase 9 part 3:
+  - a per-clinic "Access to your data" page for owners (it can read `AccessGrant` and `AccessLog` in tenant scope already)
+  - narrow `SECURITY DEFINER` functions for machine paths, to retire `app.bypass_rls`
   - pgaudit on the privileged roles, with logs shipped off the server
-  - a per-clinic "Access to your data" report for owners
-- **Start with:** after `phase-9-access-audit` is merged, branch `phase-9b-break-glass` from `main`.
+- **Start with:** after `phase-9b-break-glass` is merged, branch `phase-9c-<name>` from `main`.

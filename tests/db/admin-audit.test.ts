@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   getClinicForAdmin,
+  openAccessGrant,
   getPlatformStats,
   listClinicsForAdmin,
 } from "@/features/admin/service";
@@ -51,6 +52,11 @@ describe("clinic audit log viewer", () => {
     expect(ids.has(b.serviceId)).toBe(false);
     expect(ids.has(a.serviceId)).toBe(true);
 
+    await openAccessGrant(adminId, {
+      clinicId: b.clinicId,
+      reason: "Test: reading the audit log",
+      minutes: 15,
+    });
     const asAdmin = await listAuditLogAsAdmin(adminId, b.clinicId);
     expect(asAdmin.items.map((item) => item.recordId)).toContain(b.serviceId);
     expect(asAdmin.items.map((item) => item.recordId)).not.toContain(

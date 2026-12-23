@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  withAdminAccess,
+  withGrantedAccess,
   withTenant,
   type ClinicId,
   type TxClient,
@@ -70,13 +70,13 @@ const loadAuditPage = async (
 export const listClinicAuditLog = (clinicId: ClinicId, page = 1) =>
   withTenant({ clinicId }, (tx) => loadAuditPage(tx, clinicId, page));
 
-/** For platform admins only (callers must pass `requireAdmin`). */
+/** For platform admins with a live access grant (callers must pass `requireAdmin`). */
 export const listAuditLogAsAdmin = (
   adminId: string,
   clinicId: ClinicId,
   page = 1,
 ) =>
-  withAdminAccess(
+  withGrantedAccess(
     {
       actorUserId: adminId,
       purpose: "admin.clinic-audit",

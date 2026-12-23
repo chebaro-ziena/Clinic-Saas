@@ -25,6 +25,7 @@ export const AUDIT_TABLE_LABELS: Record<string, string> = {
   Appointment: "Appointment",
   Subscription: "Subscription",
   Payment: "Payment",
+  AccessGrant: "Platform support access",
 };
 
 export type FieldChange = {
@@ -72,6 +73,6 @@ export const changedFields = (
 /** A short label for the record, e.g. a patient's or service's name. */
 export const recordLabel = (oldData: unknown, newData: unknown) => {
   const data = isRecord(newData) ? newData : isRecord(oldData) ? oldData : {};
-  const name = data.name ?? data.email ?? data.status;
+  const name = data.name ?? data.email ?? data.status ?? data.reason;
   return typeof name === "string" ? name : null;
 };
