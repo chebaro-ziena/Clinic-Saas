@@ -5,92 +5,90 @@
 
 ## Phase
 
-- **Phase:** 7 (part 2): analytics, i18n (Arabic RTL + English), SEO, Docker deploy
-- **Branch:** `phase-7-launch`, cut from `main` after part 1 (`phase-7-admin`) was merged
-- **Date:** 2026-12-16
-- **Status:** Ready for testing. Phase 7 is ticked in the roadmap. Arabic covers patient pages and the whole dashboard. Emails and the super-admin area stay English by decision.
+- **Phase:** 9 (part 1): access audit, covering the role split and the access log for admin reads
+- **Branch:** `phase-9-access-audit`, cut from `main` after `phase-8-landing` was merged
+- **Date:** 2026-12-23
+- **Status:** Ready for testing. Phase 9 is not ticked yet: part 2 (break-glass grants and the rest) is still open.
 
 ## Summary
 
-Clinic owners and staff get an analytics page. Patients can use the site in Arabic (right to left) or English, picked from their browser language or a switcher. Public booking pages are ready for search engines (sitemap, robots, canonical links, Open Graph, schema.org data). The app ships as a Docker image with a production compose file: Postgres, migrations, the app, and the hourly reminders cron.
+RLS kept tenants apart, but two paths still bypassed it without leaving a trace:
+
+- the database superuser, which was also the migration role
+- the super-admin area, whose reads went through `withSystem` and were never logged (audit triggers only see writes)
+
+Now production migrations run as a non-superuser owner. Every cross-tenant read by a person is written to an append-only `AccessLog` with who did it, why, and which clinic. That way, when a clinic asks whether anyone on the platform team looked at its data, the answer is in the database.
 
 ## What was built
 
-- **Analytics** (`/dashboard/analytics`, `features/analytics`, new permission `analytics.view` for OWNER and STAFF):
-  - Ranges of 7, 30 or 90 days (`?range=`), computed in the clinic's timezone.
-  - Tiles for booked, completed, no-show rate (out of appointments with an outcome), cancellation rate, and new patients (first appointment ever falls in the range).
-  - Revenue from completed visits at current service prices, a daily bar chart (hover tooltips and a "Show as table" view), and breakdowns by service and by doctor.
-  - The aggregation is pure (`metrics.ts`, unit-tested). The reads use the existing `(clinicId, startsAt)` and `(clinicId, patientId, startsAt)` partial indexes, so there's no migration.
-- **i18n** (`lib/i18n`, rule 21 in CLAUDE.md):
-  - Supports `en` and `ar`. A saved `locale` cookie wins, then `Accept-Language` (q-values respected), then English.
-  - Typed dictionaries: `messages/en.ts` defines the shape and `ar.ts` must match it.
-  - Server messages are translated at the action boundary (`translateState`).
-  - A language switcher sits in the landing, sign-in, booking, portal, dashboard and admin headers.
-  - `<html lang dir>` is set by a head script before first paint, since the root layout can't read cookies under Cache Components.
-  - IBM Plex Sans Arabic is used for Arabic text.
-  - Translated: landing, sign-in, public booking (all steps, the form and its errors), the confirmation page, the portal, and the whole dashboard. That covers overview, appointments and calendar, new appointment, patients, doctors, services, availability, team, billing, settings, audit log, analytics, onboarding and team invites, plus the nav, billing banner, toasts and field errors.
-  - Client components read the language from a `LocaleProvider` filled by the dashboard layout, so they render in Arabic on the server, with no flash. Server action messages are translated on the client (`useLocalizedActionState`, `useActionToast`, `useNotify`), including templates such as "Invitation sent to …" (`arErrorPatterns`).
-  - Dates use Arabic month and day names (`lib/scheduling/timezone.ts` formatters take a `locale`).
-  - Layout direction: tables and spacing now use logical classes (`text-end`, `ms-`), and directional arrows flip in RTL.
-- **SEO**:
-  - `app/sitemap.ts`: the landing page plus booking pages of clinics on a trial or a live plan. It's built per request, so the Docker build needs no DB.
-  - `app/robots.ts`: disallows `/dashboard`, `/portal`, `/admin`, `/invite`, `/api`, `/sign-in` and booking confirmations.
-  - Booking pages get a localized title and description, a canonical URL, Open Graph and Twitter tags, and `MedicalClinic` JSON-LD. Clinics that aren't taking bookings get `noindex`.
-  - Root `metadataBase` and the title template `%s · ClinicSaas`.
-- **Deploy**:
-  - `Dockerfile`: multi-stage, Next `output: "standalone"`, runs as a non-root user, with a healthcheck. It has a separate `migrate` target.
-  - `docker-compose.prod.yml` has four services:
-    - `db`: Postgres 17, no host port. On first start it creates the `clinic_app` login from `APP_DB_PASSWORD`.
-    - `migrate`: a one-shot `prisma migrate deploy` run as the owner.
-    - `app`: the app on `127.0.0.1:3000`, connecting as `clinic_app`.
-    - `cron`: calls `POST /api/cron/reminders` at minute 5 of every hour.
-  - `.gitattributes` keeps `*.sh` and the `Dockerfile` LF. README has a deploy section.
-- **Tests**: 121 unit tests (including the server message patterns) (new: analytics metrics, locale negotiation, translation, Arabic date formatting, the analytics permission). 104 DB tests (new: `tests/db/analytics.test.ts`, which checks clinic isolation, deleted rows, the range and new patients). New e2e file: `e2e/i18n-seo.spec.ts` (Arabic booking page, browser language, SEO tags, sitemap, and an owner using the dashboard in Arabic).
+- **`AccessLog` table** (migration `20261223000000_access_log`). Columns: actor, purpose, clinic, small JSON detail, time.
+  - Append-only. `clinic_app` has no UPDATE, DELETE or TRUNCATE. A trigger also rejects those for every role, the owner included, so rewriting history means dropping the trigger first, and that is a visible schema change.
+  - RLS: a clinic can read only the entries about itself (ready for a per-clinic report). An insert must use the actor set on the transaction (`app.user_id`), so nobody can log in someone else's name.
+- **`withAdminAccess`** (`lib/db/tenant.ts`): system scope like `withSystem`, but it first appends the `AccessLog` row in the same transaction. The purpose is a typed union (`admin.overview`, `admin.clinic-search`, `admin.clinic-view`, `admin.clinic-audit`).
+  - Every function in `features/admin/service.ts` and `listAuditLogAsAdmin` now uses it and takes the admin's user id. The pages pass `(await requireAdmin()).id`.
+  - A DB test fails if those two files use `withSystem` again.
+- **Production role split** (`docker-compose.prod.yml`, `docker/postgres/prod-init/01-roles.sh`):
+  - `postgres`: superuser, for emergencies only.
+  - `clinic_owner`: owns the database and runs migrations. It is not a superuser and has no BYPASSRLS, so forced RLS applies to it as well.
+  - `clinic_app`: the app's login, same as before.
+- **Upgrade script** for stacks created before this phase: `docker/postgres/upgrade/split-owner.sql`. On those stacks `clinic` is the bootstrap superuser, and Postgres won't remove SUPERUSER from that role. So the script moves ownership of every schema object to `clinic_owner` and sets its default grants for `clinic_app`. It is safe to re-run.
+- **Tests:** 112 DB tests (8 new in `tests/db/access-log.test.ts`):
+  - an entry is logged per admin read
+  - a clinic sees only its own entries
+  - a failed read leaves no entry
+  - an entry in someone else's name is refused
+  - UPDATE, DELETE and TRUNCATE are refused
+  - the app role is not a superuser and has no BYPASSRLS
+  - the admin code doesn't use `withSystem`
+
+  121 unit tests, unchanged.
 
 ## How to test
 
 1. `pnpm install && pnpm db:up && pnpm db:deploy`
-2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db && pnpm build && pnpm e2e`
+2. `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db`
 3. Manual:
-   - Open a booking page `/c/<slug>` and click **العربية**. The page turns right to left, the text and dates are in Arabic, and the choice survives a reload. Submit the form empty: the errors are in Arabic. Book, then check the confirmation page and `/portal`.
-   - Set the browser language to Arabic and open the site in a private window: it starts in Arabic.
-   - In the dashboard, switch to **العربية** and go through every page: the calendar, the service and doctor dialogs, working hours, the team, billing and the audit log. Save a form and trigger an error (for example, overlapping hours): the toasts and field errors are in Arabic. Emails you receive stay English.
-   - As an owner or staff member, open **Analytics** and switch between 7, 30 and 90 days. As a doctor there's no link, and the URL redirects.
-   - Open `/sitemap.xml` and `/robots.txt`, and view the source of a booking page (canonical link, `og:` tags, `application/ld+json`).
-   - Deploy check: `docker build --target app --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3000 -t clinicsaas .` should succeed with no database. Then run the full stack with `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` (see README).
+   - Sign in as a super-admin (`pnpm admin:grant <email>`). Open `/admin`, search for a clinic, open it, and page through its audit log.
+   - Then run `pnpm db:studio`, or `docker compose exec db psql -U clinic -d clinic_saas -c 'select * from "AccessLog" order by id desc limit 10'`. Each page view has a row with your user id, the purpose and the clinic.
+   - Try changing an entry as the superuser: `update "AccessLog" set purpose = 'x'` fails with "AccessLog is append-only".
+4. Production roles, checked during development:
+   - **Fresh install:** a throwaway `postgres:17` container ran the new init script. Migrations ran as `clinic_owner`, and all DB tests passed. A table created later by `clinic_owner` was readable by `clinic_app`.
+   - **Upgrade:** a scratch database was migrated as the old superuser `clinic`. `split-owner.sql` then ran twice; afterwards nothing in `public` was owned by `clinic`, migrations ran as `clinic_owner`, and all DB tests passed.
+   - To repeat it, see the commands in the `split-owner.sql` header.
 
 ## Environment variables
 
-| Name                | Purpose                                                                                        | New this phase? |
-| ------------------- | ---------------------------------------------------------------------------------------------- | --------------- |
-| `POSTGRES_PASSWORD` | Production compose only: owner password, used by the migrate container                         | Yes             |
-| `APP_DB_PASSWORD`   | Production compose only: password of the `clinic_app` login; the compose builds `DATABASE_URL` | Yes             |
-
-`NEXT_PUBLIC_APP_URL` is now also a Docker build arg (it is inlined at build time), and it is the base for the sitemap, canonical URLs and `metadataBase`.
+| Name                    | Purpose                                                                                                              | New this phase? |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `DB_SUPERUSER_PASSWORD` | Production compose only: the `postgres` superuser, for emergencies. Keep it in a password manager, not on the server | Yes             |
+| `DB_OWNER_PASSWORD`     | Production compose only: `clinic_owner`, used by the migrate container                                               | Yes             |
+| `POSTGRES_PASSWORD`     | Removed from `.env.production`. The compose now feeds the image's `POSTGRES_PASSWORD` from `DB_SUPERUSER_PASSWORD`   | Removed         |
 
 ## Database / migrations
 
-- No migrations. Analytics uses the existing partial indexes.
-- Production init script `docker/postgres/prod-init/01-roles.sh` runs only when the volume is first created.
+- `20261223000000_access_log`: the `AccessLog` table, two indexes (`clinicId, createdAt DESC` and `actorUserId, createdAt DESC`), the RLS policies, and the append-only trigger. `prisma migrate diff` shows no difference.
+- **Existing production stack:** before deploying this branch, run `docker/postgres/upgrade/split-owner.sql` once as `clinic`, with `-v owner_password=...`. Then set `DB_OWNER_PASSWORD` to the same value. Without it, the migrate container can't log in.
+- Local dev is unchanged (`clinic` is still the local superuser and migration role). Moving local dev over would mean running the upgrade script on `clinic_saas` and `clinic_saas_test` and changing `MIGRATE_DATABASE_URL` and `scripts/test-db.mjs`.
 
 ## Decisions & trade-offs
 
-- **Language comes from a cookie, not the URL** (`/ar/...`). This kept every route, link and test as it was. The cost: search engines index booking pages in English (crawlers send no cookie), and there are no `hreflang` alternates. Move to locale segments if Arabic search traffic matters.
-- **The head script sets `dir`**, not the server, because under Cache Components the root layout is part of the static shell. Pages render the right text on the server, so the only flash possible is the direction without JavaScript.
-- **Server messages are translated by their English text** (`ar.errors`), so Zod schemas and services stay single-language and shared. Text that isn't listed shows in English rather than breaking.
-- **Revenue in analytics uses current service prices.** Appointments don't store the price paid yet. That changes with "payment at booking".
-- **Analytics are clinic-wide**, so doctors don't get them. A per-doctor view would need `canManageAppointment`-style scoping.
-- **The sitemap is dynamic** (`connection()`), not `"use cache"`: a cached sitemap would query the DB at build time.
+- **Only reads by a person are logged.** Machine paths (public slug lookup, webhooks, the reminders cron, the patient portal reading the user's own records) stay on `withSystem`. Logging the public booking page would write a row on every anonymous page view.
+- **The log is written in the read's transaction.** If the read fails, there is no entry, and no data was shown either. If the log write fails, the read doesn't happen.
+- **No reason field yet.** Part 2 adds break-glass grants (a reason and an expiry). Each entry will then point to the grant.
+- **`app.bypass_rls` is still a setting the app role can turn on.** The role split protects against people with database credentials, not against app code calling `withSystem`. Part 2 narrows that.
 
 ## Known issues / TODO
 
-- **Emails stay English on purpose** (confirmations, reminders, invites). If that changes, reminders need a stored `Patient.locale`, since the cron job has no request.
-- The super-admin area (`/admin`) stays English; it is internal.
-- New server messages show in English until they're added to `lib/i18n/messages/errors-ar.ts`.
-- Times stay 24-hour Latin digits in Arabic, on purpose, so they match the booking slots.
+- There is no UI for the access log yet. Read it with SQL or Prisma Studio.
+- `withSystem` is still a general bypass for machine paths (see above).
+- Direct database sessions (`psql` as the superuser) aren't logged yet. That needs pgaudit.
 - Still open from earlier phases: audit log filters, cached admin stats, SMS reminders, patients can't edit their own profile, `window.confirm` should become AlertDialog, and Stripe disputes, refunds and Tax.
 
 ## Next phase
 
-- **Next:** "Later" items: payment at booking, video visits, custom domains, mobile app.
-- **Start with:** after `phase-7-launch` is merged, branch `phase-8-<name>` from `main`.
+- **Next:** Phase 9 part 2:
+  - break-glass `AccessGrant` (the admin picks a clinic, types a reason, and gets at most 1 hour; RLS checks for a live grant instead of `app.bypass_rls`)
+  - narrow `SECURITY DEFINER` functions for machine paths
+  - pgaudit on the privileged roles, with logs shipped off the server
+  - a per-clinic "Access to your data" report for owners
+- **Start with:** after `phase-9-access-audit` is merged, branch `phase-9b-break-glass` from `main`.
