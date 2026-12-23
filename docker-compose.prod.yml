@@ -8,15 +8,18 @@ services:
     image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_USER: clinic
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      # Superuser: emergencies only. Migrations use clinic_owner, the app
+      # clinic_app; neither is a superuser or has BYPASSRLS.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?set DB_SUPERUSER_PASSWORD}
       POSTGRES_DB: clinic_saas
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/prod-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clinic -d clinic_saas"]
+      test: ["CMD-SHELL", "pg_isready -U clinic_owner -d clinic_saas"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -25,7 +28,7 @@ services:
   migrate:
     build: { context: ., target: migrate }
     environment:
-      MIGRATE_DATABASE_URL: postgresql://clinic:${POSTGRES_PASSWORD}@db:5432/clinic_saas?schema=public
+      MIGRATE_DATABASE_URL: postgresql://clinic_owner:${DB_OWNER_PASSWORD}@db:5432/clinic_saas?schema=public
     depends_on:
       db: { condition: service_healthy }
     restart: "no"
