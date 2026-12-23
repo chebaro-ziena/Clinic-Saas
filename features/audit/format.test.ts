@@ -41,4 +41,8 @@ describe("recordLabel", () => {
     expect(recordLabel({ email: "a@x.io" }, null)).toBe("a@x.io");
     expect(recordLabel(null, { id: "1" })).toBeNull();
   });
+
+  it("labels an access grant by its reason", () => {
+    expect(recordLabel(null, { reason: "Ticket #42" })).toBe("Ticket #42");
+  });
 });

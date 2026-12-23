@@ -34,7 +34,7 @@ test("the owner reads the clinic's audit log; the admin area is hidden", async (
   await expect(page.getByText("Platform")).toHaveCount(0);
 });
 
-test("a super-admin finds a clinic and opens its audit log", async ({
+test("a super-admin opens break-glass access to read a clinic's audit log", async ({
   context,
   page,
   baseURL,
@@ -47,5 +47,20 @@ test("a super-admin finds a clinic and opens its audit log", async ({
   await page.getByRole("link", { name: "E2E Clinic" }).click();
   await expect(page.getByRole("heading", { name: "E2E Clinic" })).toBeVisible();
   await expect(page.getByText(`/c/${clinic.slug} · UTC`)).toBeVisible();
+
+  // Personal data stays locked until access is opened with a reason.
+  await expect(page.getByText("Clinic data is locked")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Audit log" })).toHaveCount(0);
+  await page.getByLabel("Reason").fill("E2E: checking a support ticket");
+  await page.getByLabel("Duration").selectOption("15");
+  await page.getByRole("button", { name: "Open access" }).click();
+
+  await expect(page.getByText("Break-glass access open")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: /Created\s+Platform support access/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "End access now" }).click();
+  await expect(page.getByText("Clinic data is locked")).toBeVisible();
 });

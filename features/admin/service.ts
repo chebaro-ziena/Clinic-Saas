@@ -2,20 +2,28 @@ import "server-only";
 import { resolveAccess, type BillingAccess } from "@/lib/billing/access";
 import { planForPrice } from "@/lib/billing/plans";
 import {
+  findLiveGrant,
   notDeleted,
   toClinicId,
   withAdminAccess,
+  withGrantedAccess,
+  withTenant,
+  type ClinicId,
   type TxClient,
 } from "@/lib/db/tenant";
 import type {
   MembershipRole,
   SubscriptionStatus,
 } from "@/lib/generated/prisma/enums";
+import type { GrantMinutes } from "./schemas";
 
 /**
- * Platform super-admin reads. Every function here crosses tenants through
- * `withAdminAccess`, which records the admin and the purpose in `AccessLog`.
- * Callers must pass `requireAdmin` first and hand over its user id. Read-only.
+ * Platform super-admin area. Platform-wide reads (overview, search, a clinic's
+ * summary) go through `withAdminAccess`; a clinic's own data (team, audit log)
+ * needs a live break-glass grant and goes through `withGrantedAccess`, in that
+ * clinic's tenant scope. Both log to `AccessLog`. Callers must pass
+ * `requireAdmin` first and hand over its user id. The only writes are opening
+ * and ending the admin's own grants.
  */
 
 export const ADMIN_PAGE_SIZE = 25;
@@ -239,20 +247,25 @@ export const getPlatformStats = (
     },
   );
 
-export type AdminClinicDetail = AdminClinic & {
-  team: { email: string; name: string | null; role: MembershipRole }[];
+export type AdminTeamMember = {
+  email: string;
+  name: string | null;
+  role: MembershipRole;
 };
 
-/** One clinic with its team, or null if the id is unknown. */
+/**
+ * One clinic's summary (billing state and usage counts, the same metadata the
+ * search list shows), or null if the id is unknown. No grant needed.
+ */
 export const getClinicForAdmin = (
   adminId: string,
   clinicId: string,
   now = new Date(),
-): Promise<AdminClinicDetail | null> =>
+): Promise<AdminClinic | null> =>
   withAdminAccess(
     {
       actorUserId: adminId,
-      purpose: "admin.clinic-view",
+      purpose: "admin.clinic-summary",
       clinicId: toClinicId(clinicId),
     },
     async (tx) => {
@@ -262,18 +275,93 @@ export const getClinicForAdmin = (
       });
       if (!clinic) return null;
       const usageOf = await loadUsage(tx, [clinic.id], now);
+      return toAdminClinic(clinic, usageOf(clinic.id), now);
+    },
+  );
+
+/**
+ * The clinic's team with names and emails: personal data, so it needs a live
+ * access grant (throws `AccessGrantRequiredError` without one).
+ */
+export const getClinicTeamForAdmin = (
+  adminId: string,
+  clinicId: ClinicId,
+): Promise<AdminTeamMember[]> =>
+  withGrantedAccess(
+    { actorUserId: adminId, purpose: "admin.clinic-view", clinicId },
+    async (tx) => {
       const memberships = await tx.membership.findMany({
-        where: { clinicId: clinic.id, ...notDeleted },
+        where: { clinicId, ...notDeleted },
         orderBy: { createdAt: "asc" },
         select: { role: true, user: { select: { email: true, name: true } } },
       });
-      return {
-        ...toAdminClinic(clinic, usageOf(clinic.id), now),
-        team: memberships.map((membership) => ({
-          email: membership.user.email,
-          name: membership.user.name,
-          role: membership.role,
-        })),
-      };
+      return memberships.map((membership) => ({
+        email: membership.user.email,
+        name: membership.user.name,
+        role: membership.role,
+      }));
     },
   );
+
+export type LiveGrant = {
+  id: string;
+  reason: string;
+  expiresAt: Date;
+  createdAt: Date;
+};
+
+/** The admin's live grant for the clinic, or null. Reads only the grant. */
+export const getLiveGrant = (
+  adminId: string,
+  clinicId: ClinicId,
+): Promise<LiveGrant | null> =>
+  withTenant({ clinicId, userId: adminId }, (tx) =>
+    findLiveGrant(tx, adminId, clinicId),
+  );
+
+/**
+ * Opens break-glass access to one clinic for `minutes` (at most 60; the DB
+ * enforces it too). Runs in the clinic's scope, so the audit trigger records
+ * the grant in the clinic's own audit log. Reuses a live grant instead of
+ * stacking a second one.
+ */
+export const openAccessGrant = (
+  adminId: string,
+  input: { clinicId: ClinicId; reason: string; minutes: GrantMinutes },
+  now = new Date(),
+): Promise<LiveGrant> =>
+  withTenant({ clinicId: input.clinicId, userId: adminId }, async (tx) => {
+    const live = await findLiveGrant(tx, adminId, input.clinicId);
+    if (live) return live;
+    return tx.accessGrant.create({
+      data: {
+        clinicId: input.clinicId,
+        adminId,
+        reason: input.reason,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + input.minutes * 60_000),
+      },
+      select: { id: true, reason: true, expiresAt: true, createdAt: true },
+    });
+  });
+
+/** Ends the admin's own grant early. Returns false if it was already over. */
+export const revokeAccessGrant = (
+  adminId: string,
+  clinicId: ClinicId,
+  grantId: string,
+  now = new Date(),
+): Promise<boolean> =>
+  withTenant({ clinicId, userId: adminId }, async (tx) => {
+    const { count } = await tx.accessGrant.updateMany({
+      where: {
+        id: grantId,
+        clinicId,
+        adminId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { revokedAt: now },
+    });
+    return count === 1;
+  });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { getClinicForAdmin } from "@/features/admin/service";
+import { getClinicForAdmin, openAccessGrant } from "@/features/admin/service";
 import { listAuditLogAsAdmin } from "@/features/audit/service";
 import { db } from "@/lib/db/client";
 import { withAdminAccess, withSystem, withTenant } from "@/lib/db/tenant";
@@ -31,21 +31,33 @@ describe("access log for cross-tenant reads", () => {
   it("records who read which clinic and why, before returning data", async () => {
     const detail = await getClinicForAdmin(adminId, clinicA.clinicId);
     expect(detail?.id).toBe(clinicA.clinicId);
+    const grant = await openAccessGrant(adminId, {
+      clinicId: clinicA.clinicId,
+      reason: "Test: checking the access log",
+      minutes: 15,
+    });
     await listAuditLogAsAdmin(adminId, clinicA.clinicId, 2);
 
     const rows = await accessRowsFor(clinicA.clinicId);
     expect(
-      rows.map(({ actorUserId, purpose, detail }) => ({
+      rows.map(({ actorUserId, purpose, detail, grantId }) => ({
         actorUserId,
         purpose,
         detail,
+        grantId,
       })),
     ).toEqual([
-      { actorUserId: adminId, purpose: "admin.clinic-view", detail: null },
+      {
+        actorUserId: adminId,
+        purpose: "admin.clinic-summary",
+        detail: null,
+        grantId: null,
+      },
       {
         actorUserId: adminId,
         purpose: "admin.clinic-audit",
         detail: { page: 2 },
+        grantId: grant.id,
       },
     ]);
   });
@@ -67,7 +79,7 @@ describe("access log for cross-tenant reads", () => {
       withAdminAccess(
         {
           actorUserId: adminId,
-          purpose: "admin.clinic-view",
+          purpose: "admin.clinic-summary",
           clinicId: clinicB.clinicId,
         },
         async () => {
@@ -121,7 +133,7 @@ describe("database roles", () => {
 
 describe("admin code paths", () => {
   it.each(["features/admin/service.ts", "features/audit/service.ts"])(
-    "%s reads across tenants only through withAdminAccess",
+    "%s reads across tenants only through the logged helpers",
     (path) => {
       expect(readFileSync(path, "utf8")).not.toMatch(/withSystem/);
     },
